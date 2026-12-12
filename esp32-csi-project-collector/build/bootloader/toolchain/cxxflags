@@ -1,6 +1,0 @@
-"-specs=/home/abderrahmen/Projects/esp/esp32-csi-project-collector/build/bootloader/specs/picolibc.specs"
--mlongcalls
--fno-builtin-memcpy
--fno-builtin-memset
--fno-builtin-bzero
--fno-rtti
