@@ -1,0 +1,122 @@
+{
+  "1_FP32_Reference": {
+    "acc_mean": 0.8875,
+    "acc_sd": 0.0165238888601087,
+    "delta_pp": 0.0,
+    "fall_recall": 0.975,
+    "agree_count": 1120,
+    "agree_rate": 1.0,
+    "mean_max_logit_diff": 0.0,
+    "worst_max_logit_diff": 0.0
+  },
+  "2_Shipped_ESP32S3_PIE_W8A8": {
+    "acc_mean": 0.8910714285714285,
+    "acc_sd": 0.015971914124998494,
+    "delta_pp": 0.3571428571428559,
+    "fall_recall": 0.975,
+    "agree_count": 1111,
+    "agree_rate": 0.9919642857142857,
+    "mean_max_logit_diff": 0.0657497651875019,
+    "worst_max_logit_diff": 0.3149305582046509
+  },
+  "3_Only_CNN_W8A8": {
+    "acc_mean": 0.8910714285714285,
+    "acc_sd": 0.015971914124998494,
+    "delta_pp": 0.3571428571428559,
+    "fall_recall": 0.975,
+    "agree_count": 1111,
+    "agree_rate": 0.9919642857142857,
+    "mean_max_logit_diff": 0.06371831521391869,
+    "worst_max_logit_diff": 0.3340212106704712
+  },
+  "4_Only_BiGRU_W8A8": {
+    "acc_mean": 0.8883928571428571,
+    "acc_sd": 0.01578363350862829,
+    "delta_pp": 0.08928571428571397,
+    "fall_recall": 0.975,
+    "agree_count": 1118,
+    "agree_rate": 0.9982142857142857,
+    "mean_max_logit_diff": 0.007946922909468412,
+    "worst_max_logit_diff": 0.03920614719390869
+  },
+  "5_Only_BiGRU_HardInt8GatesState": {
+    "acc_mean": 0.8901785714285715,
+    "acc_sd": 0.01565685528281266,
+    "delta_pp": 0.267857142857153,
+    "fall_recall": 0.975,
+    "agree_count": 1116,
+    "agree_rate": 0.9964285714285714,
+    "mean_max_logit_diff": 0.013145438581705093,
+    "worst_max_logit_diff": 0.053962111473083496
+  },
+  "6_Only_Attention_W8A8_Softmax": {
+    "acc_mean": 0.8875,
+    "acc_sd": 0.014257785198813678,
+    "delta_pp": 0.0,
+    "fall_recall": 0.975,
+    "agree_count": 1116,
+    "agree_rate": 0.9964285714285714,
+    "mean_max_logit_diff": 0.03954077139496803,
+    "worst_max_logit_diff": 0.24276840686798096
+  },
+  "7_All_Layers_W8A8_Incl_SE_Attn_Gates": {
+    "acc_mean": 0.8928571428571429,
+    "acc_sd": 0.016703827619526525,
+    "delta_pp": 0.5357142857142949,
+    "fall_recall": 0.975,
+    "agree_count": 1110,
+    "agree_rate": 0.9910714285714286,
+    "mean_max_logit_diff": 0.08081940561532974,
+    "worst_max_logit_diff": 0.4176168441772461
+  },
+  "8_Naive_TFLM_PerTensor_Static_W8A8": {
+    "acc_mean": 0.8901785714285715,
+    "acc_sd": 0.01533532503331935,
+    "delta_pp": 0.267857142857153,
+    "fall_recall": 0.975,
+    "agree_count": 1106,
+    "agree_rate": 0.9875,
+    "mean_max_logit_diff": 0.1432759165763855,
+    "worst_max_logit_diff": 0.5651575922966003
+  },
+  "9_Stress_Only_CNN_W4A8": {
+    "acc_mean": 0.8892857142857142,
+    "acc_sd": 0.018243586376520127,
+    "delta_pp": 0.17857142857142794,
+    "fall_recall": 0.975,
+    "agree_count": 1075,
+    "agree_rate": 0.9598214285714286,
+    "mean_max_logit_diff": 0.3691400945186615,
+    "worst_max_logit_diff": 1.645464301109314
+  },
+  "10_Stress_Only_BiGRU_W4A8": {
+    "acc_mean": 0.8892857142857142,
+    "acc_sd": 0.01904529375687636,
+    "delta_pp": 0.17857142857142794,
+    "fall_recall": 0.975,
+    "agree_count": 1104,
+    "agree_rate": 0.9857142857142859,
+    "mean_max_logit_diff": 0.09078374356031418,
+    "worst_max_logit_diff": 0.31328320503234863
+  },
+  "11_Stress_Only_Attn_W4A8": {
+    "acc_mean": 0.8883928571428571,
+    "acc_sd": 0.01578363350862829,
+    "delta_pp": 0.08928571428571397,
+    "fall_recall": 0.975,
+    "agree_count": 1116,
+    "agree_rate": 0.9964285714285714,
+    "mean_max_logit_diff": 0.05193528607487678,
+    "worst_max_logit_diff": 0.3227805495262146
+  },
+  "12_Stress_Full_W4A8": {
+    "acc_mean": 0.8892857142857142,
+    "acc_sd": 0.019045293756876365,
+    "delta_pp": 0.17857142857142794,
+    "fall_recall": 0.975,
+    "agree_count": 1071,
+    "agree_rate": 0.95625,
+    "mean_max_logit_diff": 0.4111228585243225,
+    "worst_max_logit_diff": 1.4484648704528809
+  }
+}

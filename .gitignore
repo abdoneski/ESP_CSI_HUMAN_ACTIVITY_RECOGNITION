@@ -1,0 +1,37 @@
+# ESP-IDF build & component artifacts
+**/build/
+**/managed_components/
+sdkconfig.old
+
+# Python caches
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Datasets, archives, & precomputed feature caches
+model_trainer/ESP-Fi_dataset/
+model_trainer/cache/
+*.rar
+*.zip
+*.tar.gz
+*.npz
+*.npy
+*.h5
+
+# Model checkpoints & compiled binary weights
+*.pth
+*.pt
+*.onnx
+*.tflite
+*.bin
+*.elf
+*.map
+*.o
+*.a
+*.obj
+
+# Reference PDFs, HTML pages, & logs
+*.pdf
+*.html
+*.log
+.DS_Store

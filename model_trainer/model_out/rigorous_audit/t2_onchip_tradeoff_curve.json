@@ -1,0 +1,154 @@
+{
+  "lite_params": 71228,
+  "lite_per_seed": [
+    {
+      "seed": 42,
+      "acc": 0.875,
+      "f1": 0.8757555808247053,
+      "fall_recall": 1.0,
+      "fall_prec": 0.9411764705882353,
+      "fall_tp": 32,
+      "fall_n": 32,
+      "fall_recall_ci95": [
+        0.8928208017449293,
+        1.0
+      ]
+    },
+    {
+      "seed": 123,
+      "acc": 0.8348214285714286,
+      "f1": 0.8374083030090462,
+      "fall_recall": 0.96875,
+      "fall_prec": 1.0,
+      "fall_tp": 31,
+      "fall_n": 32,
+      "fall_recall_ci95": [
+        0.8425573617998744,
+        0.9944621398359969
+      ]
+    },
+    {
+      "seed": 666,
+      "acc": 0.8973214285714286,
+      "f1": 0.8920066654153572,
+      "fall_recall": 0.96875,
+      "fall_prec": 0.96875,
+      "fall_tp": 31,
+      "fall_n": 32,
+      "fall_recall_ci95": [
+        0.8425573617998744,
+        0.9944621398359969
+      ]
+    },
+    {
+      "seed": 777,
+      "acc": 0.8571428571428571,
+      "f1": 0.8589773691719321,
+      "fall_recall": 0.90625,
+      "fall_prec": 0.9354838709677419,
+      "fall_tp": 29,
+      "fall_n": 32,
+      "fall_recall_ci95": [
+        0.7578184527161212,
+        0.9675984487016337
+      ]
+    },
+    {
+      "seed": 999,
+      "acc": 0.8839285714285714,
+      "f1": 0.8832913270186068,
+      "fall_recall": 0.96875,
+      "fall_prec": 0.96875,
+      "fall_tp": 31,
+      "fall_n": 32,
+      "fall_recall_ci95": [
+        0.8425573617998744,
+        0.9944621398359969
+      ]
+    }
+  ],
+  "lite_summary": {
+    "acc_mean": 0.8696428571428572,
+    "acc_std": 0.02432933320256913,
+    "fall_recall_mean": 0.9625,
+    "fall_recall_std": 0.03423265984407289,
+    "pooled": {
+      "acc": 0.8696428571428572,
+      "f1": 0.8698075618425253,
+      "fall_recall": 0.9625,
+      "fall_prec": 0.9625,
+      "fall_tp": 154,
+      "fall_n": 160,
+      "fall_recall_ci95": [
+        0.9206101926328578,
+        0.9827020768335
+      ]
+    }
+  },
+  "esp32s3_hardware_bench": {
+    "chip": "ESP32-S3_rev2",
+    "free_internal_dram_bytes": 60003,
+    "free_psram_bytes": 7482268,
+    "fe_base_ms": 1104.86,
+    "fe_opt_ms": 695.85,
+    "fe_opt_breakdown_ms": {
+      "phase": 83.27,
+      "amp_conj": 152.05,
+      "dwt": 37.87,
+      "fft": 415.07
+    },
+    "fe_max_abs_diff": 1.513958e-05,
+    "full157k_fp32_ms": 1780.34,
+    "full157k_int8_scalar_ms": 1725.75,
+    "full157k_int8_pie_ms": 177.36,
+    "full157k_pie_breakdown_ms": {
+      "in_se": 1.84,
+      "s1": 43.88,
+      "s2": 57.95,
+      "s3": 57.56,
+      "gru": 12.77,
+      "cls": 3.35
+    },
+    "full157k_pie_vs_scalar_int8_max_diff": 0.0,
+    "full157k_pie_vs_fp32_max_diff": 0.01716542,
+    "lite_8ch_int8_pie_ms": 92.27,
+    "espficnn_28k_int8_pie_ms": 12.34,
+    "espficnn_28k_fp32_ms": 121.17
+  },
+  "tradeoff_variants": [
+    {
+      "name": "CSIMultimodalNet_Full (8-ch)",
+      "params": 157128,
+      "int8_weight_kb": 153.4,
+      "acc_5seed_mean": 0.8875,
+      "acc_5seed_std": 0.0165,
+      "fall_recall_5seed": 0.975,
+      "esp32s3_fp32_o3_ms": 1780.34,
+      "esp32s3_int8_scalar_o2_ms": 3531.96,
+      "esp32s3_int8_pie_ms": 177.36,
+      "esp32s3_fe_opt_ms": 695.85,
+      "esp32s3_end_to_end_ms": 873.21
+    },
+    {
+      "name": "CSIMultimodalNet_Lite (8-ch)",
+      "params": 71228,
+      "int8_weight_kb": 69.6,
+      "acc_5seed_mean": 0.8696428571428572,
+      "acc_5seed_std": 0.02432933320256913,
+      "fall_recall_5seed": 0.9625,
+      "esp32s3_int8_pie_ms": 92.27,
+      "esp32s3_fe_opt_ms": 695.85,
+      "esp32s3_end_to_end_ms": 788.12
+    },
+    {
+      "name": "ESPFiCNN (3-ch Amp)",
+      "params": 28423,
+      "int8_weight_kb": 27.8,
+      "acc_5seed_mean": 0.817,
+      "acc_5seed_std": 0.0327,
+      "fall_recall_5seed": 0.9625,
+      "esp32s3_fp32_o3_ms": 121.17,
+      "esp32s3_int8_pie_ms": 12.34
+    }
+  ]
+}

@@ -1,0 +1,442 @@
+{
+  "rates": [
+    0.0,
+    0.02,
+    0.05,
+    0.1,
+    0.15,
+    0.2
+  ],
+  "mc_seeds": [
+    101,
+    202,
+    303
+  ],
+  "test_n": 224,
+  "modes": {
+    "bernoulli": {
+      "0.0": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.9107142857142857,
+          "acc_sd": 0.0,
+          "f1_mean": 0.9085338865000466,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.8928208017449293,
+            1.0
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.71875,
+          "acc_sd": 0.0,
+          "f1_mean": 0.7110029533561325,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.8928208017449293,
+            1.0
+          ],
+          "fall_prec": 0.6666666666666666
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.875,
+          "acc_sd": 0.0,
+          "f1_mean": 0.8709906138477567,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.8928208017449293,
+            1.0
+          ],
+          "fall_prec": 1.0
+        }
+      },
+      "0.02": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.8958333333333334,
+          "acc_sd": 0.0051549131177644975,
+          "f1_mean": 0.893465733322259,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.7142857142857144,
+          "acc_sd": 0.007732369676646746,
+          "f1_mean": 0.7056389755391156,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 0.6486486486486487
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.8735119047619048,
+          "acc_sd": 0.006819309069874738,
+          "f1_mean": 0.8694413237923496,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 1.0
+        }
+      },
+      "0.05": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.8854166666666666,
+          "acc_sd": 0.011234872671533872,
+          "f1_mean": 0.8830165928437772,
+          "fall_recall": 0.9791666666666666,
+          "fall_recall_wilson_95": [
+            0.9271928648221579,
+            0.9942680301475697
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.6979166666666666,
+          "acc_sd": 0.0051549131177644975,
+          "f1_mean": 0.6892847900750336,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 0.631578947368421
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.8735119047619048,
+          "acc_sd": 0.0025774565588822487,
+          "f1_mean": 0.8685217541634439,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 1.0
+        }
+      },
+      "0.1": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.8705357142857143,
+          "acc_sd": 0.01181138978153837,
+          "f1_mean": 0.8693145643968756,
+          "fall_recall": 0.8854166666666666,
+          "fall_recall_wilson_95": [
+            0.8063737876272061,
+            0.9348012800658358
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.6770833333333334,
+          "acc_sd": 0.009293151783330962,
+          "f1_mean": 0.6701256222654712,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 0.5517241379310345
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.875,
+          "acc_sd": 0.008928571428571397,
+          "f1_mean": 0.8709300979543628,
+          "fall_recall": 0.9895833333333334,
+          "fall_recall_wilson_95": [
+            0.9433338237728424,
+            0.9981588297831838
+          ],
+          "fall_prec": 1.0
+        }
+      },
+      "0.15": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.7946428571428571,
+          "acc_sd": 0.01785714285714285,
+          "f1_mean": 0.7934782616283679,
+          "fall_recall": 0.59375,
+          "fall_recall_wilson_95": [
+            0.49373884894170256,
+            0.6865469783349833
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.65625,
+          "acc_sd": 0.008928571428571397,
+          "f1_mean": 0.6484144811053949,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 0.5
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.8779761904761904,
+          "acc_sd": 0.010309826235528995,
+          "f1_mean": 0.8737334303725524,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 1.0
+        }
+      },
+      "0.2": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.7336309523809524,
+          "acc_sd": 0.011234872671533874,
+          "f1_mean": 0.7235155039138981,
+          "fall_recall": 0.3541666666666667,
+          "fall_recall_wilson_95": [
+            0.2657984032143951,
+            0.4537569765774271
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.6160714285714285,
+          "acc_sd": 0.011811389781538352,
+          "f1_mean": 0.6138975624755119,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 0.43636363636363634
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.8764880952380952,
+          "acc_sd": 0.009293151783330917,
+          "f1_mean": 0.8719536530285236,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 1.0
+        }
+      }
+    },
+    "burst": {
+      "0.0": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.9107142857142857,
+          "acc_sd": 0.0,
+          "f1_mean": 0.9085338865000466,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.8928208017449293,
+            1.0
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.71875,
+          "acc_sd": 0.0,
+          "f1_mean": 0.7110029533561325,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.8928208017449293,
+            1.0
+          ],
+          "fall_prec": 0.6666666666666666
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.875,
+          "acc_sd": 0.0,
+          "f1_mean": 0.8709906138477567,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.8928208017449293,
+            1.0
+          ],
+          "fall_prec": 1.0
+        }
+      },
+      "0.02": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.9032738095238094,
+          "acc_sd": 0.006819309069874738,
+          "f1_mean": 0.9008651957811867,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.71875,
+          "acc_sd": 0.008928571428571397,
+          "f1_mean": 0.7118065673393196,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 0.6575342465753424
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.8675595238095238,
+          "acc_sd": 0.006819309069874738,
+          "f1_mean": 0.8627637621025034,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 1.0
+        }
+      },
+      "0.05": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.8839285714285715,
+          "acc_sd": 0.01181138978153837,
+          "f1_mean": 0.880867744520573,
+          "fall_recall": 0.9895833333333334,
+          "fall_recall_wilson_95": [
+            0.9433338237728424,
+            0.9981588297831838
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.6949404761904763,
+          "acc_sd": 0.025774565588822615,
+          "f1_mean": 0.6876621827272139,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 0.6193548387096774
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.8630952380952381,
+          "acc_sd": 0.011234872671533867,
+          "f1_mean": 0.8576799974956636,
+          "fall_recall": 0.9791666666666666,
+          "fall_recall_wilson_95": [
+            0.9271928648221579,
+            0.9942680301475697
+          ],
+          "fall_prec": 1.0
+        }
+      },
+      "0.1": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.8556547619047619,
+          "acc_sd": 0.005154913117764562,
+          "f1_mean": 0.8543990717849343,
+          "fall_recall": 0.90625,
+          "fall_recall_wilson_95": [
+            0.8313466930777846,
+            0.949891891787854
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.6904761904761904,
+          "acc_sd": 0.0025774565588822487,
+          "f1_mean": 0.6820363555293283,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 0.6075949367088608
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.8675595238095238,
+          "acc_sd": 0.011234872671533865,
+          "f1_mean": 0.8634621725756974,
+          "fall_recall": 0.9791666666666666,
+          "fall_recall_wilson_95": [
+            0.9271928648221579,
+            0.9942680301475697
+          ],
+          "fall_prec": 1.0
+        }
+      },
+      "0.15": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.8169642857142857,
+          "acc_sd": 0.01181138978153837,
+          "f1_mean": 0.8149181430231076,
+          "fall_recall": 0.8125,
+          "fall_recall_wilson_95": [
+            0.7229774574820691,
+            0.8779753001068837
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.6636904761904762,
+          "acc_sd": 0.00929315178333098,
+          "f1_mean": 0.6548706364115416,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 0.5818181818181818
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.8556547619047619,
+          "acc_sd": 0.0068193090698747865,
+          "f1_mean": 0.8503311450900877,
+          "fall_recall": 0.96875,
+          "fall_recall_wilson_95": [
+            0.9121132067546303,
+            0.989315929628799
+          ],
+          "fall_prec": 1.0
+        }
+      },
+      "0.2": {
+        "RawShift_RawModel": {
+          "acc_mean": 0.7559523809523809,
+          "acc_sd": 0.03135611235968077,
+          "f1_mean": 0.7511342575271541,
+          "fall_recall": 0.5833333333333334,
+          "fall_recall_wilson_95": [
+            0.48336967940369446,
+            0.6768843892866933
+          ],
+          "fall_prec": 1.0
+        },
+        "PolarRec_RawModel": {
+          "acc_mean": 0.6458333333333334,
+          "acc_sd": 0.04404359698496647,
+          "f1_mean": 0.6386082285506626,
+          "fall_recall": 1.0,
+          "fall_recall_wilson_95": [
+            0.9615244121423243,
+            1.0
+          ],
+          "fall_prec": 0.5581395348837209
+        },
+        "PolarRec_PolarModel": {
+          "acc_mean": 0.8511904761904762,
+          "acc_sd": 0.006819309069874738,
+          "f1_mean": 0.8459861018328082,
+          "fall_recall": 0.96875,
+          "fall_recall_wilson_95": [
+            0.9121132067546303,
+            0.989315929628799
+          ],
+          "fall_prec": 0.9893617021276596
+        }
+      }
+    }
+  }
+}

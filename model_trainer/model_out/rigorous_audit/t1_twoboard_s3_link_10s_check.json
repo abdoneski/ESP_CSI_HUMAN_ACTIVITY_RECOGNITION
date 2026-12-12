@@ -1,0 +1,31 @@
+{
+  "mode": "direct_two_board_esp32s3_softap_ht20_mcs0_binary_usb_jtag",
+  "tx_port": "/dev/ttyACM0",
+  "rx_port": "/dev/ttyACM2",
+  "target_rate_pps": 100.0,
+  "duration_s": 10.0,
+  "frames_received_pc": 1001,
+  "measured_csi_pps": 100.083,
+  "csi_seq_span": 1001,
+  "serial_frames_missing": 0,
+  "serial_delivery_pct": 100.0,
+  "rx_queue_drops": 0,
+  "crc_errors": 0,
+  "resync_bytes": 0,
+  "udp_tx_seq_span": 1001,
+  "udp_unique_rx": 1001,
+  "rf_packet_loss_pct": 0.0,
+  "ht20_frames_pct": 11.09,
+  "rssi_mean_dbm": -50.84,
+  "rssi_sd_dbm": 1.22,
+  "dt_ms": {
+    "mean": 10.0,
+    "sd": 1.71,
+    "p50": 9.999,
+    "p95": 11.962,
+    "p99": 15.436,
+    "max": 25.931,
+    "gaps_gt_15ms": 13,
+    "gaps_gt_50ms": 0
+  }
+}

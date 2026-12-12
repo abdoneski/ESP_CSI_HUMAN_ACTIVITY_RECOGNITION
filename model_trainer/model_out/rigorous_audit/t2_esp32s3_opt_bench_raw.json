@@ -1,0 +1,18 @@
+{
+  "chip": "ESP32-S3_rev2",
+  "free_internal_dram_bytes": 60003,
+  "free_psram_bytes": 7482268,
+  "fe_base_ms": 1104.86,
+  "fe_opt_ms": 695.85,
+  "fe_opt_breakdown_ms": {"phase": 83.27, "amp_conj": 152.05, "dwt": 37.87, "fft": 415.07},
+  "fe_max_abs_diff": 1.513958e-05,
+  "full157k_fp32_ms": 1780.34,
+  "full157k_int8_scalar_ms": 1725.75,
+  "full157k_int8_pie_ms": 177.36,
+  "full157k_pie_breakdown_ms": {"in_se": 1.84, "s1": 43.88, "s2": 57.95, "s3": 57.56, "gru": 12.77, "cls": 3.35},
+  "full157k_pie_vs_scalar_int8_max_diff": 0.000000e+00,
+  "full157k_pie_vs_fp32_max_diff": 1.716542e-02,
+  "lite_8ch_int8_pie_ms": 92.27,
+  "espficnn_28k_int8_pie_ms": 12.34,
+  "espficnn_28k_fp32_ms": 121.17
+}
