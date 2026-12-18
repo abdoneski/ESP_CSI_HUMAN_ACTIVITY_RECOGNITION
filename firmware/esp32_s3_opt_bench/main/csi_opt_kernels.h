@@ -1,0 +1,29 @@
+#pragma once
+#include <stdint.h>
+
+typedef struct {
+    int64_t t_in_se_us;
+    int64_t t_s1_us;
+    int64_t t_s2_us;
+    int64_t t_s3_us;
+    int64_t t_gru_us;
+    int64_t t_cls_us;
+    int64_t t_total_us;
+} infer_profile_t;
+
+typedef struct {
+    int64_t t_phase_us;
+    int64_t t_amp_conj_us;
+    int64_t t_dwt_us;
+    int64_t t_fft_us;
+    int64_t t_total_us;
+} fe_profile_t;
+
+void csi_opt_init(void);
+void csi_net_forward_int8_pie(const float *input_8x33x28, float *logits_7, infer_profile_t *prof);
+void csi_extract_features_opt(const int8_t *raw_iq_950x104, float *out_8x33x28, fe_profile_t *prof);
+
+/* Also benchmark generic smaller variants (Lite 8-ch and ESPFiCNN 3-ch) on ESP32-S3 PIE SIMD */
+int64_t bench_lite_8ch_pie_us(void);
+int64_t bench_espficnn_28k_pie_us(void);
+int64_t bench_espficnn_28k_fp32_us(void);

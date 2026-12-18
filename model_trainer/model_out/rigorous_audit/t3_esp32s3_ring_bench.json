@@ -1,0 +1,26 @@
+{
+  "chip": "ESP32-S3_rev2",
+  "free_internal_dram_bytes": 139875,
+  "free_psram_bytes": 6507996,
+  "fe_batch_ms": 679.16,
+  "fe_ring_warmup_ms": 910.88,
+  "fe_ring_hop32_ms": 76.92,
+  "ring_breakdown_ms": {
+    "ingest": 16.34,
+    "dwt": 14.82,
+    "fft": 29.99,
+    "norm": 15.37
+  },
+  "ring_speedup_x": 8.83,
+  "full157k_pie_ms": 177.29,
+  "lite71k_pie_ms": 89.97,
+  "batch_e2e_full_ms": 856.45,
+  "streaming_e2e_full_ms": 254.21,
+  "streaming_e2e_lite_ms": 166.89,
+  "fe_max_abs_diff": 0.5322413,
+  "fe_mean_abs_diff": 0.007938173,
+  "logit_max_abs_diff": 0.06280971,
+  "pred_batch": 5,
+  "pred_ring": 5,
+  "argmax_match": true
+}

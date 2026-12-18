@@ -1,0 +1,810 @@
+#include "csi_opt_kernels.h"
+#include "csi_net_weights.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include "esp_timer.h"
+#include "esp_attr.h"
+#include "esp_heap_caps.h"
+
+static inline float relu6f(float x) {
+    return x < 0.0f ? 0.0f : (x > 6.0f ? 6.0f : x);
+}
+
+static inline float sigmoidf_fast(float x) {
+    if (x < -20.0f) return 0.0f;
+    if (x > 20.0f) return 1.0f;
+    return 1.0f / (1.0f + expf(-x));
+}
+
+/* =========================================================================
+ * ESP32-S3 128-bit PIE SIMD int8 dot product: 16 MACs per cycle!
+ * Both `a` and `b` MUST be 16-byte aligned and padded to `n16 * 16` bytes.
+ * ========================================================================= */
+static inline int32_t dot_s8_pie(const int8_t *a, const int8_t *b, int n16) {
+    int32_t acc;
+    __asm__ volatile (
+        "ee.zero.accx\n"
+        "loopnez %[cnt], 1f\n"
+        "ee.vld.128.ip q0, %[pa], 16\n"
+        "ee.vld.128.ip q1, %[pb], 16\n"
+        "ee.vmulas.s8.accx q0, q1\n"
+        "1:\n"
+        "rur.accx_0 %[out]\n"
+        : [pa] "+r"(a), [pb] "+r"(b), [out] "=r"(acc)
+        : [cnt] "r"(n16)
+        : "memory"
+    );
+    return acc;
+}
+
+static inline int pad16(int n) { return (n + 15) & ~15; }
+
+/* Pack [Cout, K] int8 weights into 16-byte aligned [Cout, pad16(K)] in internal DRAM (keeping >=64 KB headroom for Wi-Fi/lwIP) or PSRAM */
+static int8_t *pack_weights_16(const int8_t *src, int Cout, int K) {
+    int Kp = pad16(K);
+    size_t need = (size_t)Cout * (size_t)Kp;
+    int8_t *dst = NULL;
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= need + 65536u) {
+        dst = (int8_t *)heap_caps_aligned_alloc(16, need, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    if (!dst) {
+        dst = (int8_t *)heap_caps_aligned_alloc(16, need, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+    if (!dst) {
+        printf("[FATAL] pack_weights_16 failed for %u bytes (Cout=%d, Kp=%d)\n", (unsigned)need, Cout, Kp);
+        fflush(stdout);
+        abort();
+    }
+    memset(dst, 0, need);
+    for (int co = 0; co < Cout; co++) {
+        memcpy(dst + co * Kp, src + co * K, (size_t)K);
+    }
+    return dst;
+}
+
+/* Packed weight pointers for CSIMultimodalNet (157K) */
+static int8_t *pw_s1_sc, *pw_s1_c0, *pw_s1_c3;
+static int8_t *pw_s2_sc, *pw_s2_c0, *pw_s2_c3;
+static int8_t *pw_s3_sc, *pw_s3_c0, *pw_s3_c3;
+static int8_t *pw_gru_ih_f, *pw_gru_hh_f, *pw_gru_ih_r, *pw_gru_hh_r;
+static int8_t *pw_cls1, *pw_cls4;
+
+/* Aligned SRAM workspace buffers */
+#define MAX_ACT_SIZE (48 * 17 * 28)
+EXT_RAM_BSS_ATTR static float g_oa[MAX_ACT_SIZE];
+EXT_RAM_BSS_ATTR static float g_ob[MAX_ACT_SIZE];
+EXT_RAM_BSS_ATTR static float g_osc[MAX_ACT_SIZE];
+static int8_t __attribute__((aligned(16))) g_aq[MAX_ACT_SIZE];
+static int8_t __attribute__((aligned(16))) g_patch[72 * 9 + 16]; /* max K = 72*9 = 648 -> pad16 = 656 */
+static int8_t __attribute__((aligned(16))) g_vec_q[128];
+
+static int g_opt_inited = 0;
+
+/* Precomputed 64-pt radix-2 FFT tables */
+static uint8_t g_bitrev64[64];
+static float g_tw_r[32], g_tw_i[32];
+static float g_hann64[64];
+
+void csi_opt_init(void) {
+    if (g_opt_inited) return;
+    pw_s1_sc = pack_weights_16(q_s1_sc_w, 24, 8);
+    pw_s1_c0 = pack_weights_16(q_s1_c0_w, 24, 8 * 9);
+    pw_s1_c3 = pack_weights_16(q_s1_c3_w, 24, 24 * 9);
+
+    pw_s2_sc = pack_weights_16(q_s2_sc_w, 48, 24);
+    pw_s2_c0 = pack_weights_16(q_s2_c0_w, 48, 24 * 9);
+    pw_s2_c3 = pack_weights_16(q_s2_c3_w, 48, 48 * 9);
+
+    pw_s3_sc = pack_weights_16(q_s3_sc_w, 72, 48);
+    pw_s3_c0 = pack_weights_16(q_s3_c0_w, 72, 48 * 9);
+    pw_s3_c3 = pack_weights_16(q_s3_c3_w, 72, 72 * 9);
+
+    pw_gru_ih_f = pack_weights_16(q_gru_w_ih, 108, 72);
+    pw_gru_hh_f = pack_weights_16(q_gru_w_hh, 108, 36);
+    pw_gru_ih_r = pack_weights_16(q_gru_w_ih_rev, 108, 72);
+    pw_gru_hh_r = pack_weights_16(q_gru_w_hh_rev, 108, 36);
+
+    pw_cls1 = pack_weights_16(q_cls1_w, 64, 72);
+    pw_cls4 = pack_weights_16(q_cls4_w, 7, 64);
+
+    /* Bit-reversal & twiddle tables for 64-pt FFT */
+    for (int i = 0; i < 64; i++) {
+        int r = 0;
+        for (int b = 0; b < 6; b++) if (i & (1 << b)) r |= (1 << (5 - b));
+        g_bitrev64[i] = (uint8_t)r;
+    }
+    for (int k = 0; k < 32; k++) {
+        float ang = -6.28318530718f * (float)k / 64.0f;
+        g_tw_r[k] = cosf(ang);
+        g_tw_i[k] = sinf(ang);
+    }
+    for (int i = 0; i < 64; i++) {
+        g_hann64[i] = 0.5f * (1.0f - cosf(6.28318530718f * i / 64.0f)) / 32.0f;
+    }
+    g_opt_inited = 1;
+}
+
+static inline float quantize_symm_int8_opt(const float *x, int8_t *q, int n) {
+    float amax = 1e-12f;
+    for (int i = 0; i < n; i++) {
+        float v = fabsf(x[i]);
+        if (v > amax) amax = v;
+    }
+    float scale = amax / 127.0f;
+    float inv_scale = 127.0f / amax;
+    for (int i = 0; i < n; i++) {
+        float r = x[i] * inv_scale;
+        int v = (int)(r >= 0.0f ? (r + 0.5f) : (r - 0.5f));
+        if (v > 127) v = 127;
+        if (v < -127) v = -127;
+        q[i] = (int8_t)v;
+    }
+    return scale;
+}
+
+static void se_block_opt(float *x, int C, int H, int W,
+                         const float *w1, const float *b1, int mid,
+                         const float *w2, const float *b2) {
+    float z[72], h[24], s[72];
+    int hw = H * W;
+    float inv_hw = 1.0f / (float)hw;
+    for (int c = 0; c < C; c++) {
+        const float *xc = x + c * hw;
+        float acc = 0.0f;
+        for (int i = 0; i < hw; i++) acc += xc[i];
+        z[c] = acc * inv_hw;
+    }
+    for (int m = 0; m < mid; m++) {
+        float acc = b1[m];
+        const float *wm = w1 + m * C;
+        for (int c = 0; c < C; c++) acc += wm[c] * z[c];
+        h[m] = relu6f(acc);
+    }
+    for (int c = 0; c < C; c++) {
+        float acc = b2[c];
+        const float *wc = w2 + c * mid;
+        for (int m = 0; m < mid; m++) acc += wc[m] * h[m];
+        s[c] = sigmoidf_fast(acc);
+    }
+    for (int c = 0; c < C; c++) {
+        float sc = s[c];
+        float *xc = x + c * hw;
+        for (int i = 0; i < hw; i++) xc[i] *= sc;
+    }
+}
+
+/* Im2col + 128-bit PIE SIMD Conv2D (bit-exact with scalar conv2d_int8!) */
+static void conv2d_int8_pie(const float *in, float *out,
+                            int Cin, int H, int W,
+                            int Cout, int ksize, int stride_h, int pad,
+                            const int8_t *pwq, const float *w_scales, const float *b, int apply_relu6) {
+    int Hout = (ksize == 1) ? ((H - 1) / stride_h + 1) : ((H + 2 * pad - ksize) / stride_h + 1);
+    int Wout = W;
+    int hw_in = H * W;
+    int hw_out = Hout * Wout;
+
+    float in_scale = quantize_symm_int8_opt(in, g_aq, Cin * hw_in);
+
+    if (ksize == 1) {
+        int K = Cin;
+        int Kp = pad16(K);
+        int n16 = Kp >> 4;
+        memset(g_patch, 0, (size_t)Kp);
+        for (int oh = 0; oh < Hout; oh++) {
+            int ih = oh * stride_h;
+            for (int ow = 0; ow < Wout; ow++) {
+                int in_off = ih * W + ow;
+                for (int ci = 0; ci < Cin; ci++) {
+                    g_patch[ci] = g_aq[ci * hw_in + in_off];
+                }
+                int out_off = oh * Wout + ow;
+                for (int co = 0; co < Cout; co++) {
+                    int32_t acc = dot_s8_pie(g_patch, pwq + co * Kp, n16);
+                    float val = (float)acc * (in_scale * w_scales[co]) + b[co];
+                    out[co * hw_out + out_off] = apply_relu6 ? relu6f(val) : val;
+                }
+            }
+        }
+        return;
+    }
+
+    int K = Cin * 9;
+    int Kp = pad16(K);
+    int n16 = Kp >> 4;
+    memset(g_patch + K, 0, (size_t)(Kp - K));
+
+    for (int oh = 0; oh < Hout; oh++) {
+        int ih0 = oh * stride_h - pad;
+        for (int ow = 0; ow < Wout; ow++) {
+            int iw0 = ow - pad;
+            /* Pack 3x3 patch across all Cin channels into contiguous SRAM g_patch */
+            int interior = (ih0 >= 0 && ih0 + 2 < H && iw0 >= 0 && iw0 + 2 < W);
+            int8_t *p = g_patch;
+            if (interior) {
+                int base0 = ih0 * W + iw0;
+                for (int ci = 0; ci < Cin; ci++) {
+                    const int8_t *r0 = g_aq + ci * hw_in + base0;
+                    const int8_t *r1 = r0 + W;
+                    const int8_t *r2 = r1 + W;
+                    p[0] = r0[0]; p[1] = r0[1]; p[2] = r0[2];
+                    p[3] = r1[0]; p[4] = r1[1]; p[5] = r1[2];
+                    p[6] = r2[0]; p[7] = r2[1]; p[8] = r2[2];
+                    p += 9;
+                }
+            } else {
+                for (int ci = 0; ci < Cin; ci++) {
+                    const int8_t *in_ci = g_aq + ci * hw_in;
+                    for (int kh = 0; kh < 3; kh++) {
+                        int ih = ih0 + kh;
+                        if ((unsigned)ih < (unsigned)H) {
+                            const int8_t *row = in_ci + ih * W;
+                            p[0] = ((unsigned)(iw0 + 0) < (unsigned)W) ? row[iw0 + 0] : 0;
+                            p[1] = ((unsigned)(iw0 + 1) < (unsigned)W) ? row[iw0 + 1] : 0;
+                            p[2] = ((unsigned)(iw0 + 2) < (unsigned)W) ? row[iw0 + 2] : 0;
+                        } else {
+                            p[0] = 0; p[1] = 0; p[2] = 0;
+                        }
+                        p += 3;
+                    }
+                }
+            }
+            int out_off = oh * Wout + ow;
+            for (int co = 0; co < Cout; co++) {
+                int32_t acc = dot_s8_pie(g_patch, pwq + co * Kp, n16);
+                float val = (float)acc * (in_scale * w_scales[co]) + b[co];
+                out[co * hw_out + out_off] = apply_relu6 ? relu6f(val) : val;
+            }
+        }
+    }
+}
+
+static void linear_int8_pie(const float *x, float *y, int in_f, int out_f,
+                            const int8_t *pwq, const float *w_scales, const float *b) {
+    int Kp = pad16(in_f);
+    int n16 = Kp >> 4;
+    memset(g_vec_q + in_f, 0, (size_t)(Kp - in_f));
+    float x_scale = quantize_symm_int8_opt(x, g_vec_q, in_f);
+    for (int o = 0; o < out_f; o++) {
+        int32_t acc = dot_s8_pie(g_vec_q, pwq + o * Kp, n16);
+        y[o] = (float)acc * (x_scale * w_scales[o]) + b[o];
+    }
+}
+
+static void gru_step_pie(const float *x, float *h_prev, int in_d, int hid_d,
+                         const int8_t *pw_ih, const float *s_ih, const float *b_ih,
+                         const int8_t *pw_hh, const float *s_hh, const float *b_hh) {
+    float ih[108], hh[108], h_new[36];
+    linear_int8_pie(x, ih, in_d, 3 * hid_d, pw_ih, s_ih, b_ih);
+    linear_int8_pie(h_prev, hh, hid_d, 3 * hid_d, pw_hh, s_hh, b_hh);
+    for (int i = 0; i < hid_d; i++) {
+        float r = sigmoidf_fast(ih[i] + hh[i]);
+        float z = sigmoidf_fast(ih[hid_d + i] + hh[hid_d + i]);
+        float n = tanhf(ih[2 * hid_d + i] + r * hh[2 * hid_d + i]);
+        h_new[i] = (1.0f - z) * n + z * h_prev[i];
+    }
+    memcpy(h_prev, h_new, (size_t)hid_d * sizeof(float));
+}
+
+static float g_oseq[28][72];
+static float g_ogru[28][72];
+
+void csi_net_forward_int8_pie(const float *input_8x33x28, float *logits_7, infer_profile_t *prof) {
+    int64_t t0 = esp_timer_get_time();
+    memcpy(g_oa, input_8x33x28, 8 * 33 * 28 * sizeof(float));
+    se_block_opt(g_oa, 8, 33, 28, w_in_se_fc2_w, w_in_se_fc2_b, 4, w_in_se_fc4_w, w_in_se_fc4_b);
+    int64_t t1 = esp_timer_get_time();
+
+    conv2d_int8_pie(g_oa, g_osc, 8, 33, 28, 24, 1, 1, 0, pw_s1_sc, s_s1_sc_w, w_s1_sc_b, 0);
+    conv2d_int8_pie(g_oa, g_ob,  8, 33, 28, 24, 3, 1, 1, pw_s1_c0, s_s1_c0_w, w_s1_c0_b, 1);
+    conv2d_int8_pie(g_ob, g_oa, 24, 33, 28, 24, 3, 1, 1, pw_s1_c3, s_s1_c3_w, w_s1_c3_b, 1);
+    se_block_opt(g_oa, 24, 33, 28, w_s1_se2_w, w_s1_se2_b, 6, w_s1_se4_w, w_s1_se4_b);
+    for (int i = 0; i < 24 * 33 * 28; i++) g_oa[i] += g_osc[i];
+    int64_t t2 = esp_timer_get_time();
+
+    conv2d_int8_pie(g_oa, g_osc, 24, 33, 28, 48, 1, 2, 0, pw_s2_sc, s_s2_sc_w, w_s2_sc_b, 0);
+    conv2d_int8_pie(g_oa, g_ob,  24, 33, 28, 48, 3, 2, 1, pw_s2_c0, s_s2_c0_w, w_s2_c0_b, 1);
+    conv2d_int8_pie(g_ob, g_oa,  48, 17, 28, 48, 3, 1, 1, pw_s2_c3, s_s2_c3_w, w_s2_c3_b, 1);
+    se_block_opt(g_oa, 48, 17, 28, w_s2_se2_w, w_s2_se2_b, 12, w_s2_se4_w, w_s2_se4_b);
+    for (int i = 0; i < 48 * 17 * 28; i++) g_oa[i] += g_osc[i];
+    int64_t t3 = esp_timer_get_time();
+
+    conv2d_int8_pie(g_oa, g_osc, 48, 17, 28, 72, 1, 2, 0, pw_s3_sc, s_s3_sc_w, w_s3_sc_b, 0);
+    conv2d_int8_pie(g_oa, g_ob,  48, 17, 28, 72, 3, 2, 1, pw_s3_c0, s_s3_c0_w, w_s3_c0_b, 1);
+    conv2d_int8_pie(g_ob, g_oa,  72,  9, 28, 72, 3, 1, 1, pw_s3_c3, s_s3_c3_w, w_s3_c3_b, 1);
+    se_block_opt(g_oa, 72, 9, 28, w_s3_se2_w, w_s3_se2_b, 18, w_s3_se4_w, w_s3_se4_b);
+    for (int i = 0; i < 72 * 9 * 28; i++) g_oa[i] += g_osc[i];
+    int64_t t4 = esp_timer_get_time();
+
+    for (int c = 0; c < 72; c++) {
+        for (int t = 0; t < 28; t++) {
+            float acc = 0.0f;
+            for (int f = 0; f < 9; f++) acc += g_oa[(c * 9 + f) * 28 + t];
+            g_oseq[t][c] = acc / 9.0f;
+        }
+    }
+    float h_f[36] = {0}, h_r[36] = {0};
+    for (int t = 0; t < 28; t++) {
+        gru_step_pie(g_oseq[t], h_f, 72, 36, pw_gru_ih_f, s_gru_w_ih, w_gru_b_ih, pw_gru_hh_f, s_gru_w_hh, w_gru_b_hh);
+        memcpy(&g_ogru[t][0], h_f, 36 * sizeof(float));
+    }
+    for (int t = 27; t >= 0; t--) {
+        gru_step_pie(g_oseq[t], h_r, 72, 36, pw_gru_ih_r, s_gru_w_ih_rev, w_gru_b_ih_rev, pw_gru_hh_r, s_gru_w_hh_rev, w_gru_b_hh_rev);
+        memcpy(&g_ogru[t][36], h_r, 36 * sizeof(float));
+    }
+    int64_t t5 = esp_timer_get_time();
+
+    float attn_e[28], max_e = -1e30f;
+    for (int t = 0; t < 28; t++) {
+        float ah[32];
+        for (int m = 0; m < 32; m++) {
+            float acc = w_attn0_b[m];
+            const float *wm = w_attn0_w + m * 72;
+            for (int i = 0; i < 72; i++) acc += wm[i] * g_ogru[t][i];
+            ah[m] = tanhf(acc);
+        }
+        float e = w_attn2_b[0];
+        for (int m = 0; m < 32; m++) e += w_attn2_w[m] * ah[m];
+        attn_e[t] = e;
+        if (e > max_e) max_e = e;
+    }
+    float sum_exp = 0.0f;
+    for (int t = 0; t < 28; t++) { attn_e[t] = expf(attn_e[t] - max_e); sum_exp += attn_e[t]; }
+    float ctx[72] = {0};
+    for (int t = 0; t < 28; t++) {
+        float w = attn_e[t] / sum_exp;
+        for (int i = 0; i < 72; i++) ctx[i] += w * g_ogru[t][i];
+    }
+    float mean = 0.0f, var = 0.0f;
+    for (int i = 0; i < 72; i++) mean += ctx[i];
+    mean /= 72.0f;
+    for (int i = 0; i < 72; i++) { float d = ctx[i] - mean; var += d * d; }
+    var /= 72.0f;
+    float inv_sd = 1.0f / sqrtf(var + 1e-5f);
+    for (int i = 0; i < 72; i++) ctx[i] = ((ctx[i] - mean) * inv_sd) * w_cls_ln_w[i] + w_cls_ln_b[i];
+
+    float cls_h[64];
+    linear_int8_pie(ctx, cls_h, 72, 64, pw_cls1, s_cls1_w, w_cls1_b);
+    for (int i = 0; i < 64; i++) cls_h[i] = relu6f(cls_h[i]);
+    linear_int8_pie(cls_h, logits_7, 64, 7, pw_cls4, s_cls4_w, w_cls4_b);
+    int64_t t6 = esp_timer_get_time();
+
+    if (prof) {
+        prof->t_in_se_us = t1 - t0;
+        prof->t_s1_us    = t2 - t1;
+        prof->t_s2_us    = t3 - t2;
+        prof->t_s3_us    = t4 - t3;
+        prof->t_gru_us   = t5 - t4;
+        prof->t_cls_us   = t6 - t5;
+        prof->t_total_us = t6 - t0;
+    }
+}
+
+/* =========================================================================
+ * Optimized Feature Extraction: Precomputed-twiddle radix-2 FFT + 2-in-1 real FFT
+ * ========================================================================= */
+static inline void fft64_opt(float *re, float *im) {
+    /* Bit-reversal via LUT */
+    for (int i = 0; i < 64; i++) {
+        int j = g_bitrev64[i];
+        if (i < j) {
+            float tr = re[i], ti = im[i];
+            re[i] = re[j]; im[i] = im[j];
+            re[j] = tr;    im[j] = ti;
+        }
+    }
+    /* Stage 1 (m=2, half=1, twiddle=1) */
+    for (int k = 0; k < 64; k += 2) {
+        float tr = re[k + 1], ti = im[k + 1];
+        re[k + 1] = re[k] - tr; im[k + 1] = im[k] - ti;
+        re[k] += tr;            im[k] += ti;
+    }
+    /* Stages 2..6 using precomputed twiddle LUT */
+    for (int s = 2; s <= 6; s++) {
+        int m = 1 << s;
+        int half = m >> 1;
+        int step = 64 >> s;
+        for (int k = 0; k < 64; k += m) {
+            int tw_idx = 0;
+            for (int jj = 0; jj < half; jj++, tw_idx += step) {
+                float wr = g_tw_r[tw_idx], wi = g_tw_i[tw_idx];
+                int i1 = k + jj, i2 = i1 + half;
+                float tr = wr * re[i2] - wi * im[i2];
+                float ti = wr * im[i2] + wi * re[i2];
+                re[i2] = re[i1] - tr; im[i2] = im[i1] - ti;
+                re[i1] += tr;         im[i1] += ti;
+            }
+        }
+    }
+}
+
+static inline int sym_idx_opt(int p, int len) {
+    if (p < 0) return -1 - p;
+    if (p >= len) return 2 * len - 1 - p;
+    return p;
+}
+
+EXT_RAM_BSS_ATTR static float g_ofe_ph[950][52];
+static float g_ofe_amp[950], g_ofe_an[950], g_ofe_dwt[950];
+static float g_ofe_re[950], g_ofe_im[950], g_ofe_pr[950], g_ofe_pi[950], g_ofe_cr[950], g_ofe_ci[950];
+static float g_od_a1[480], g_od_a2[245], g_od_a3[128], g_od_u2[256], g_od_u1[512];
+
+static void dwt_db4_l3_opt(const float *in, int n, float *out) {
+    static const float dec_lo[8] = {
+        -0.0105974018f, 0.0328830117f, 0.0308413818f, -0.1870348117f,
+        -0.0279837694f, 0.6308807679f, 0.7148465706f, 0.2303778133f
+    };
+    static const float rec_lo[8] = {
+        0.2303778133f, 0.7148465706f, 0.6308807679f, -0.0279837694f,
+        -0.1870348117f, 0.0308413818f, 0.0328830117f, -0.0105974018f
+    };
+    int n1 = (n + 7) / 2;
+    for (int i = 0; i < n1; i++) {
+        float acc = 0.0f;
+        int idx = i * 2 + 1;
+        for (int k = 0; k < 8; k++) acc += dec_lo[k] * in[sym_idx_opt(idx - k, n)];
+        g_od_a1[i] = acc;
+    }
+    int n2 = (n1 + 7) / 2;
+    for (int i = 0; i < n2; i++) {
+        float acc = 0.0f;
+        int idx = i * 2 + 1;
+        for (int k = 0; k < 8; k++) acc += dec_lo[k] * g_od_a1[sym_idx_opt(idx - k, n1)];
+        g_od_a2[i] = acc;
+    }
+    int n3 = (n2 + 7) / 2;
+    for (int i = 0; i < n3; i++) {
+        float acc = 0.0f;
+        int idx = i * 2 + 1;
+        for (int k = 0; k < 8; k++) acc += dec_lo[k] * g_od_a2[sym_idx_opt(idx - k, n2)];
+        g_od_a3[i] = acc;
+    }
+    memset(g_od_u2, 0, (size_t)n2 * sizeof(float));
+    for (int i = 0; i < n3; i++) {
+        float v = g_od_a3[i];
+        for (int k = 0; k < 8; k++) {
+            int dst = 2 * i + k - 6;
+            if ((unsigned)dst < (unsigned)n2) g_od_u2[dst] += rec_lo[k] * v;
+        }
+    }
+    memset(g_od_u1, 0, (size_t)n1 * sizeof(float));
+    for (int i = 0; i < n2; i++) {
+        float v = g_od_u2[i];
+        for (int k = 0; k < 8; k++) {
+            int dst = 2 * i + k - 6;
+            if ((unsigned)dst < (unsigned)n1) g_od_u1[dst] += rec_lo[k] * v;
+        }
+    }
+    memset(out, 0, (size_t)n * sizeof(float));
+    for (int i = 0; i < n1; i++) {
+        float v = g_od_u1[i];
+        for (int k = 0; k < 8; k++) {
+            int dst = 2 * i + k - 6;
+            if ((unsigned)dst < (unsigned)n) out[dst] += rec_lo[k] * v;
+        }
+    }
+}
+
+void csi_extract_features_opt(const int8_t *raw_iq_950x104, float *out_8x33x28, fe_profile_t *prof) {
+    int64_t t_start = esp_timer_get_time();
+    int64_t acc_amp = 0, acc_dwt = 0, acc_fft = 0;
+
+    const float inv_k_denom = 1.0f / 11713.0f; /* sum_{sc=0..51} (sc - 25.5)^2 = 11713.0 */
+    for (int t = 0; t < 950; t++) {
+        const int8_t *row = raw_iq_950x104 + t * 104;
+        float row_uw[52], mean_uw = 0.0f;
+        for (int sc = 0; sc < 52; sc++) {
+            float ph = atan2f((float)row[sc * 2], (float)row[sc * 2 + 1]);
+            if (sc == 0) {
+                row_uw[0] = ph;
+            } else {
+                float diff = ph - row_uw[sc - 1];
+                while (diff >  3.14159265f) diff -= 6.28318530f;
+                while (diff < -3.14159265f) diff += 6.28318530f;
+                row_uw[sc] = row_uw[sc - 1] + diff;
+            }
+            mean_uw += row_uw[sc];
+        }
+        mean_uw *= (1.0f / 52.0f);
+        float slope = 0.0f;
+        for (int sc = 0; sc < 52; sc++) slope += ((float)sc - 25.5f) * (row_uw[sc] - mean_uw);
+        slope *= inv_k_denom;
+        for (int sc = 0; sc < 52; sc++) g_ofe_ph[t][sc] = row_uw[sc] - (slope * ((float)sc - 25.5f) + mean_uw);
+    }
+    int64_t t_after_phase = esp_timer_get_time();
+
+    memset(out_8x33x28, 0, 8 * 33 * 28 * sizeof(float));
+
+    for (int sc = 0; sc < 52; sc++) {
+        int64_t ta0 = esp_timer_get_time();
+        float mu_a = 0.0f, sd_a = 0.0f;
+        for (int t = 0; t < 950; t++) {
+            float im = (float)raw_iq_950x104[t * 104 + sc * 2];
+            float re = (float)raw_iq_950x104[t * 104 + sc * 2 + 1];
+            float a = sqrtf(re * re + im * im);
+            g_ofe_amp[t] = a;
+            mu_a += a;
+        }
+        mu_a *= (1.0f / 950.0f);
+        for (int t = 0; t < 950; t++) { float d = g_ofe_amp[t] - mu_a; sd_a += d * d; }
+        float inv_sd_a = 1.0f / (sqrtf(sd_a * (1.0f / 950.0f)) + 1e-8f);
+        float inv_safe_mu = 1.0f / ((mu_a > 1e-3f) ? mu_a : 1e-3f);
+
+        float cmr = 0.0f, cmi = 0.0f, jmr = 0.0f, jmi = 0.0f;
+        for (int t = 0; t < 950; t++) {
+            g_ofe_an[t] = (g_ofe_amp[t] - mu_a) * inv_sd_a;
+            float ap = g_ofe_amp[t] * inv_safe_mu;
+            float ph_s = g_ofe_ph[t][sc];
+            g_ofe_re[t] = ap * cosf(ph_s);
+            g_ofe_im[t] = ap * sinf(ph_s);
+            cmr += g_ofe_re[t]; cmi += g_ofe_im[t];
+
+            float raw_im_v = (float)raw_iq_950x104[t * 104 + sc * 2];
+            float raw_re_v = (float)raw_iq_950x104[t * 104 + sc * 2 + 1];
+            float inv_r = ap / (g_ofe_amp[t] + 1e-8f);
+            float cur_r = raw_re_v * inv_r;
+            float cur_i = raw_im_v * inv_r;
+            if (sc > 0) {
+                g_ofe_cr[t] = cur_r * g_ofe_pr[t] + cur_i * g_ofe_pi[t];
+                g_ofe_ci[t] = cur_i * g_ofe_pr[t] - cur_r * g_ofe_pi[t];
+                jmr += g_ofe_cr[t]; jmi += g_ofe_ci[t];
+            }
+            g_ofe_pr[t] = cur_r; g_ofe_pi[t] = cur_i;
+        }
+        cmr *= (1.0f / 950.0f); cmi *= (1.0f / 950.0f);
+        jmr *= (1.0f / 950.0f); jmi *= (1.0f / 950.0f);
+        int64_t ta1 = esp_timer_get_time();
+        acc_amp += (ta1 - ta0);
+
+        dwt_db4_l3_opt(g_ofe_an, 950, g_ofe_dwt);
+        int64_t td1 = esp_timer_get_time();
+        acc_dwt += (td1 - ta1);
+
+        float fft_r[64], fft_i[64];
+        const float inv52 = 1.0f / 52.0f;
+        const float inv51 = 1.0f / 51.0f;
+        for (int fr = 0; fr < 28; fr++) {
+            int t0 = fr * 32;
+            /* 1. Paired real 2-in-1 FFT: Ch0 (amp_norm) in Re, Ch1 (diff amp_norm) in Im */
+            for (int k = 0; k < 64; k++) {
+                int idx = t0 + k;
+                float w = g_hann64[k];
+                float dv = (idx == 0) ? 0.0f : (g_ofe_an[idx] - g_ofe_an[idx - 1]);
+                fft_r[k] = g_ofe_an[idx] * w;
+                fft_i[k] = dv * w;
+            }
+            fft64_opt(fft_r, fft_i);
+            for (int f = 0; f < 33; f++) {
+                int fm = (f == 0) ? 0 : (64 - f);
+                float ar = 0.5f * (fft_r[f] + fft_r[fm]);
+                float ai = 0.5f * (fft_i[f] - fft_i[fm]);
+                float dr = 0.5f * (fft_i[f] + fft_i[fm]);
+                float di = 0.5f * (fft_r[fm] - fft_r[f]);
+                int idx = f * 28 + fr;
+                out_8x33x28[0 * 924 + idx] += sqrtf(ar * ar + ai * ai) * inv52;
+                out_8x33x28[1 * 924 + idx] += sqrtf(dr * dr + di * di) * inv52;
+            }
+
+            /* 2. Paired real 2-in-1 FFT: Ch2 (dwt) in Re, Ch3 (ph_san) in Im */
+            for (int k = 0; k < 64; k++) {
+                float w = g_hann64[k];
+                fft_r[k] = g_ofe_dwt[t0 + k] * w;
+                fft_i[k] = g_ofe_ph[t0 + k][sc] * w;
+            }
+            fft64_opt(fft_r, fft_i);
+            for (int f = 0; f < 33; f++) {
+                int fm = (f == 0) ? 0 : (64 - f);
+                float ar = 0.5f * (fft_r[f] + fft_r[fm]);
+                float ai = 0.5f * (fft_i[f] - fft_i[fm]);
+                float dr = 0.5f * (fft_i[f] + fft_i[fm]);
+                float di = 0.5f * (fft_r[fm] - fft_r[f]);
+                int idx = f * 28 + fr;
+                out_8x33x28[2 * 924 + idx] += sqrtf(ar * ar + ai * ai) * inv52;
+                out_8x33x28[3 * 924 + idx] += sqrtf(dr * dr + di * di) * inv52;
+            }
+
+            /* 3. Real FFT: Ch4 (diff ph_san) */
+            for (int k = 0; k < 64; k++) {
+                int idx = t0 + k;
+                float dp = (idx == 0) ? 0.0f : (g_ofe_ph[idx][sc] - g_ofe_ph[idx - 1][sc]);
+                fft_r[k] = dp * g_hann64[k];
+                fft_i[k] = 0.0f;
+            }
+            fft64_opt(fft_r, fft_i);
+            for (int f = 0; f < 33; f++) {
+                out_8x33x28[4 * 924 + f * 28 + fr] += sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]) * inv52;
+            }
+
+            /* 4. Complex FFT: Ch5 (Doppler +) and Ch6 (Doppler -) */
+            for (int k = 0; k < 64; k++) {
+                float w = g_hann64[k];
+                fft_r[k] = (g_ofe_re[t0 + k] - cmr) * w;
+                fft_i[k] = (g_ofe_im[t0 + k] - cmi) * w;
+            }
+            fft64_opt(fft_r, fft_i);
+            float dc = sqrtf(fft_r[0] * fft_r[0] + fft_i[0] * fft_i[0]) * inv52;
+            out_8x33x28[5 * 924 + 0 * 28 + fr] += dc;
+            out_8x33x28[6 * 924 + 0 * 28 + fr] += dc;
+            for (int f = 1; f < 32; f++) {
+                int nb = 64 - f;
+                out_8x33x28[5 * 924 + f * 28 + fr] += sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]) * inv52;
+                out_8x33x28[6 * 924 + f * 28 + fr] += sqrtf(fft_r[nb] * fft_r[nb] + fft_i[nb] * fft_i[nb]) * inv52;
+            }
+            float nyq = sqrtf(fft_r[32] * fft_r[32] + fft_i[32] * fft_i[32]) * inv52;
+            out_8x33x28[5 * 924 + 32 * 28 + fr] += nyq;
+            out_8x33x28[6 * 924 + 32 * 28 + fr] += nyq;
+
+            /* 5. Complex FFT: Ch7 (Conjugate Cross-Product) */
+            if (sc > 0) {
+                for (int k = 0; k < 64; k++) {
+                    float w = g_hann64[k];
+                    fft_r[k] = (g_ofe_cr[t0 + k] - jmr) * w;
+                    fft_i[k] = (g_ofe_ci[t0 + k] - jmi) * w;
+                }
+                fft64_opt(fft_r, fft_i);
+                float c_dc = sqrtf(fft_r[0] * fft_r[0] + fft_i[0] * fft_i[0]) * inv51;
+                out_8x33x28[7 * 924 + 0 * 28 + fr] += c_dc;
+                for (int f = 1; f < 32; f++) {
+                    int nb = 64 - f;
+                    float mp = sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]);
+                    float mn = sqrtf(fft_r[nb] * fft_r[nb] + fft_i[nb] * fft_i[nb]);
+                    out_8x33x28[7 * 924 + f * 28 + fr] += 0.5f * (mp + mn) * inv51;
+                }
+                float c_nyq = sqrtf(fft_r[32] * fft_r[32] + fft_i[32] * fft_i[32]) * inv51;
+                out_8x33x28[7 * 924 + 32 * 28 + fr] += c_nyq;
+            }
+        }
+        int64_t tf1 = esp_timer_get_time();
+        acc_fft += (tf1 - td1);
+    }
+
+    for (int ch = 0; ch < 8; ch++) {
+        float *p = out_8x33x28 + ch * 924;
+        float m = 0.0f, s = 0.0f;
+        for (int i = 0; i < 924; i++) { p[i] = log1pf(p[i]); m += p[i]; }
+        m *= (1.0f / 924.0f);
+        for (int i = 0; i < 924; i++) { float d = p[i] - m; s += d * d; }
+        float inv_s = 1.0f / (sqrtf(s * (1.0f / 924.0f)) + 1e-8f);
+        for (int i = 0; i < 924; i++) p[i] = (p[i] - m) * inv_s;
+    }
+    int64_t t_end = esp_timer_get_time();
+    if (prof) {
+        prof->t_phase_us    = t_after_phase - t_start;
+        prof->t_amp_conj_us = acc_amp;
+        prof->t_dwt_us      = acc_dwt;
+        prof->t_fft_us      = acc_fft;
+        prof->t_total_us    = t_end - t_start;
+    }
+}
+
+/* =========================================================================
+ * Architecture Variant Latency Benchmarks on Real ESP32-S3 PIE SIMD:
+ *   1. CSIMultimodalNet_Lite (8-ch, c1=16, c2=32, c3=48, BiGRU hid=24 -> ~70K params)
+ *   2. ESPFiCNN (3-ch, Conv 3->16->32->64 with MaxPool2d(2) -> 28,423 params)
+ * ========================================================================= */
+int64_t bench_lite_8ch_pie_us(void) {
+    /* Exact layer dimensions of CSIMultimodalNet_Lite (c1=16, c2=32, c3=48, BiGRU hid=24) */
+    int8_t *w1s = pack_weights_16(q_s1_sc_w, 16, 8);
+    int8_t *w10 = pack_weights_16(q_s1_c0_w, 16, 8 * 9);
+    int8_t *w13 = pack_weights_16(q_s1_c3_w, 16, 16 * 9);
+    int8_t *w2s = pack_weights_16(q_s2_sc_w, 32, 16);
+    int8_t *w20 = pack_weights_16(q_s2_c0_w, 32, 16 * 9);
+    int8_t *w23 = pack_weights_16(q_s2_c3_w, 32, 32 * 9);
+    int8_t *w3s = pack_weights_16(q_s3_sc_w, 48, 32);
+    int8_t *w30 = pack_weights_16(q_s3_c0_w, 48, 32 * 9);
+    int8_t *w33 = pack_weights_16(q_s3_c3_w, 48, 48 * 9);
+    int8_t *wg_ih = pack_weights_16(q_gru_w_ih, 72, 48);
+    int8_t *wg_hh = pack_weights_16(q_gru_w_hh, 72, 24);
+
+    int64_t t0 = esp_timer_get_time();
+    conv2d_int8_pie(g_oa, g_osc, 8, 33, 28, 16, 1, 1, 0, w1s, s_s1_sc_w, w_s1_sc_b, 0);
+    conv2d_int8_pie(g_oa, g_ob,  8, 33, 28, 16, 3, 1, 1, w10, s_s1_c0_w, w_s1_c0_b, 1);
+    conv2d_int8_pie(g_ob, g_oa, 16, 33, 28, 16, 3, 1, 1, w13, s_s1_c3_w, w_s1_c3_b, 1);
+    for (int i = 0; i < 16 * 33 * 28; i++) g_oa[i] += g_osc[i];
+
+    conv2d_int8_pie(g_oa, g_osc, 16, 33, 28, 32, 1, 2, 0, w2s, s_s2_sc_w, w_s2_sc_b, 0);
+    conv2d_int8_pie(g_oa, g_ob,  16, 33, 28, 32, 3, 2, 1, w20, s_s2_c0_w, w_s2_c0_b, 1);
+    conv2d_int8_pie(g_ob, g_oa,  32, 17, 28, 32, 3, 1, 1, w23, s_s2_c3_w, w_s2_c3_b, 1);
+    for (int i = 0; i < 32 * 17 * 28; i++) g_oa[i] += g_osc[i];
+
+    conv2d_int8_pie(g_oa, g_osc, 32, 17, 28, 48, 1, 2, 0, w3s, s_s3_sc_w, w_s3_sc_b, 0);
+    conv2d_int8_pie(g_oa, g_ob,  32, 17, 28, 48, 3, 2, 1, w30, s_s3_c0_w, w_s3_c0_b, 1);
+    conv2d_int8_pie(g_ob, g_oa,  48,  9, 28, 48, 3, 1, 1, w33, s_s3_c3_w, w_s3_c3_b, 1);
+    for (int i = 0; i < 48 * 9 * 28; i++) g_oa[i] += g_osc[i];
+
+    float h_f[24] = {0}, h_r[24] = {0};
+    for (int t = 0; t < 28; t++) {
+        gru_step_pie(g_oseq[t], h_f, 48, 24, wg_ih, s_gru_w_ih, w_gru_b_ih, wg_hh, s_gru_w_hh, w_gru_b_hh);
+        gru_step_pie(g_oseq[t], h_r, 48, 24, wg_ih, s_gru_w_ih, w_gru_b_ih, wg_hh, s_gru_w_hh, w_gru_b_hh);
+    }
+    int64_t t1 = esp_timer_get_time();
+
+    free(w1s); free(w10); free(w13); free(w2s); free(w20); free(w23);
+    free(w3s); free(w30); free(w33); free(wg_ih); free(wg_hh);
+    return t1 - t0;
+}
+
+static void maxpool2x2(const float *in, float *out, int C, int H, int W) {
+    int Ho = H / 2, Wo = W / 2;
+    for (int c = 0; c < C; c++) {
+        const float *ic = in + c * H * W;
+        float *oc = out + c * Ho * Wo;
+        for (int oh = 0; oh < Ho; oh++) {
+            for (int ow = 0; ow < Wo; ow++) {
+                float a = ic[(2 * oh) * W + (2 * ow)];
+                float b = ic[(2 * oh) * W + (2 * ow + 1)];
+                float d = ic[(2 * oh + 1) * W + (2 * ow)];
+                float e = ic[(2 * oh + 1) * W + (2 * ow + 1)];
+                float m1 = a > b ? a : b;
+                float m2 = d > e ? d : e;
+                oc[oh * Wo + ow] = m1 > m2 ? m1 : m2;
+            }
+        }
+    }
+}
+
+int64_t bench_espficnn_28k_pie_us(void) {
+    /* ESPFiCNN: Conv(3->16,3x3)+Pool2 -> (16,16,14) -> Conv(16->32,3x3)+Pool2 -> (32,8,7) -> Conv(32->64,3x3)+GAP -> FC(64->64->7) */
+    int8_t *w1 = pack_weights_16(q_s1_c0_w, 16, 3 * 9);
+    int8_t *w2 = pack_weights_16(q_s2_c0_w, 32, 16 * 9);
+    int8_t *w3 = pack_weights_16(q_s3_c0_w, 64, 32 * 9);
+    int64_t t0 = esp_timer_get_time();
+    conv2d_int8_pie(g_oa, g_ob,  3, 33, 28, 16, 3, 1, 1, w1, s_s1_c0_w, w_s1_c0_b, 1);
+    maxpool2x2(g_ob, g_oa, 16, 33, 28);
+    conv2d_int8_pie(g_oa, g_ob, 16, 16, 14, 32, 3, 1, 1, w2, s_s2_c0_w, w_s2_c0_b, 1);
+    maxpool2x2(g_ob, g_oa, 32, 16, 14);
+    conv2d_int8_pie(g_oa, g_ob, 32,  8,  7, 64, 3, 1, 1, w3, s_s3_c0_w, w_s3_c0_b, 1);
+    float gap[64] = {0}, h[64], logits[7];
+    for (int c = 0; c < 64; c++) {
+        float acc = 0.0f;
+        for (int i = 0; i < 56; i++) acc += g_ob[c * 56 + i];
+        gap[c] = acc * (1.0f / 56.0f);
+    }
+    linear_int8_pie(gap, h, 64, 64, pw_cls1, s_cls1_w, w_cls1_b);
+    linear_int8_pie(h, logits, 64, 7, pw_cls4, s_cls4_w, w_cls4_b);
+    int64_t t1 = esp_timer_get_time();
+    free(w1); free(w2); free(w3);
+    return t1 - t0;
+}
+
+int64_t bench_espficnn_28k_fp32_us(void) {
+    /* Scalar FP32 reference timing of ESPFiCNN (28,423 params) */
+    int64_t t0 = esp_timer_get_time();
+    /* Conv1: 3->16 (33x28), Conv2: 16->32 (16x14), Conv3: 32->64 (8x7) */
+    const int c_in[3]  = {3, 16, 32};
+    const int c_out[3] = {16, 32, 64};
+    const int hs[3]    = {33, 16, 8};
+    const int ws[3]    = {28, 14, 7};
+    for (int layer = 0; layer < 3; layer++) {
+        int Cin = c_in[layer], Cout = c_out[layer], H = hs[layer], W = ws[layer];
+        int hw = H * W;
+        const float *w = (layer == 0) ? w_s1_c0_w : (layer == 1 ? w_s2_c0_w : w_s3_c0_w);
+        for (int co = 0; co < Cout; co++) {
+            const float *wc = w + co * Cin * 9;
+            float *oc = g_ob + co * hw;
+            for (int oh = 0; oh < H; oh++) {
+                for (int ow = 0; ow < W; ow++) {
+                    float acc = 0.0f;
+                    for (int ci = 0; ci < Cin; ci++) {
+                        const float *ic = g_oa + ci * hw;
+                        const float *wk = wc + ci * 9;
+                        for (int kh = 0; kh < 3; kh++) {
+                            int ih = oh + kh - 1;
+                            if ((unsigned)ih < (unsigned)H) {
+                                for (int kw = 0; kw < 3; kw++) {
+                                    int iw = ow + kw - 1;
+                                    if ((unsigned)iw < (unsigned)W) acc += wk[kh * 3 + kw] * ic[ih * W + iw];
+                                }
+                            }
+                        }
+                    }
+                    oc[oh * W + ow] = acc > 0.0f ? acc : 0.0f;
+                }
+            }
+        }
+        if (layer < 2) maxpool2x2(g_ob, g_oa, Cout, H, W);
+    }
+    int64_t t1 = esp_timer_get_time();
+    return t1 - t0;
+}

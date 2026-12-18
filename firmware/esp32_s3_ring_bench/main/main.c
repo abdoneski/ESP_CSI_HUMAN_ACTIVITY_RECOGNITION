@@ -1,0 +1,145 @@
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_timer.h"
+#include "esp_chip_info.h"
+#include "esp_heap_caps.h"
+#include "csi_net_infer.h"
+#include "csi_opt_kernels.h"
+
+#define TOTAL_PKTS (950 + 10 * 32) /* 1270 packets: 950 warmup + 10 x 32-pkt hops */
+
+EXT_RAM_BSS_ATTR static int8_t g_stream_iq[TOTAL_PKTS * 104];
+EXT_RAM_BSS_ATTR static float  g_feat_batch[8 * 33 * 28];
+EXT_RAM_BSS_ATTR static float  g_feat_ring[8 * 33 * 28];
+
+void app_main(void) {
+    vTaskDelay(pdMS_TO_TICKS(500));
+    esp_chip_info_t ci;
+    esp_chip_info(&ci);
+
+    /* Deterministic non-trivial 1270-packet raw I/Q stream (modulated sinusoids + noise) */
+    uint32_t rng = 0x12345678u;
+    for (int t = 0; t < TOTAL_PKTS; t++) {
+        for (int sc = 0; sc < 52; sc++) {
+            rng = rng * 1664525u + 1013904223u;
+            int n1 = (int)((rng >> 24) & 7) - 3;
+            rng = rng * 1664525u + 1013904223u;
+            int n2 = (int)((rng >> 24) & 7) - 3;
+            float ang = 0.08f * t + 0.15f * sc + 0.4f * sinf(0.03f * t);
+            float amp = 22.0f + 8.0f * sinf(0.05f * t + 0.07f * sc);
+            int im = (int)(amp * sinf(ang)) + n1;
+            int re = (int)(amp * cosf(ang)) + n2;
+            if (im > 120) im = 120;
+            if (im < -120) im = -120;
+            if (re > 120) re = 120;
+            if (re < -120) re = -120;
+            g_stream_iq[t * 104 + sc * 2]     = (int8_t)im;
+            g_stream_iq[t * 104 + sc * 2 + 1] = (int8_t)re;
+        }
+    }
+
+    csi_opt_init();
+    csi_ring_fe_init();
+
+    /* 1. Full Batch DSP Feature Extraction Baseline (3 runs on final window t=320..1269) */
+    const int8_t *final_win = g_stream_iq + 320 * 104;
+    int64_t fe_batch_sum = 0;
+    fe_profile_t fep = {0};
+    for (int r = 0; r < 3; r++) {
+        csi_extract_features_opt(final_win, g_feat_batch, &fep);
+        fe_batch_sum += fep.t_total_us;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+
+    /* 2. Incremental Ring-Buffer Warmup (t=0..949) + 10 Consecutive 32-Packet Hops */
+    int64_t tw0 = esp_timer_get_time();
+    csi_ring_fe_warmup(g_stream_iq, g_feat_ring);
+    int64_t warmup_us = esp_timer_get_time() - tw0;
+
+    int64_t hop_sum_us = 0, hop_ingest_sum = 0, hop_dwt_sum = 0, hop_fft_sum = 0, hop_norm_sum = 0;
+    ring_fe_profile_t rprof = {0};
+    for (int h = 0; h < 10; h++) {
+        const int8_t *hop_ptr = g_stream_iq + (950 + h * 32) * 104;
+        csi_ring_fe_push_hop32(hop_ptr, g_feat_ring, &rprof);
+        hop_sum_us     += rprof.t_total_us;
+        hop_ingest_sum += rprof.t_ingest_us;
+        hop_dwt_sum    += rprof.t_dwt_us;
+        hop_fft_sum    += rprof.t_fft_us;
+        hop_norm_sum   += rprof.t_norm_us;
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+
+    /* 3. Exact Feature Fidelity Check on Shifted Window (t=320..1269): Ring vs Batch */
+    float fe_max_diff = 0.0f, fe_sum_diff = 0.0f;
+    for (int i = 0; i < 8 * 33 * 28; i++) {
+        float d = fabsf(g_feat_batch[i] - g_feat_ring[i]);
+        fe_sum_diff += d;
+        if (d > fe_max_diff) fe_max_diff = d;
+    }
+    float fe_mean_diff = fe_sum_diff / (float)(8 * 33 * 28);
+
+    /* 4. Downstream PIE SIMD INT8 Inference (Full 157K & Lite 71K) */
+    float log_batch[7], log_ring[7];
+    infer_profile_t infp = {0};
+    int64_t pie_sum = 0;
+    for (int r = 0; r < 5; r++) {
+        csi_net_forward_int8_pie(g_feat_batch, log_batch, &infp);
+        pie_sum += infp.t_total_us;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    csi_net_forward_int8_pie(g_feat_ring, log_ring, &infp);
+
+    int pred_batch = 0, pred_ring = 0;
+    float logit_max_diff = 0.0f;
+    for (int i = 0; i < 7; i++) {
+        if (log_batch[i] > log_batch[pred_batch]) pred_batch = i;
+        if (log_ring[i]  > log_ring[pred_ring])   pred_ring  = i;
+        float d = fabsf(log_batch[i] - log_ring[i]);
+        if (d > logit_max_diff) logit_max_diff = d;
+    }
+
+    int64_t lite_sum = 0;
+    for (int r = 0; r < 5; r++) {
+        lite_sum += bench_lite_8ch_pie_us();
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+
+    double fe_batch_ms = (fe_batch_sum / 3.0) / 1000.0;
+    double fe_ring_ms  = (hop_sum_us / 10.0) / 1000.0;
+    double full_pie_ms = (pie_sum / 5.0) / 1000.0;
+    double lite_pie_ms = (lite_sum / 5.0) / 1000.0;
+
+    printf("\nRING_BENCH_JSON_BEGIN\n");
+    printf("{\n");
+    printf("  \"chip\": \"ESP32-S3_rev%d\",\n", ci.revision);
+    printf("  \"free_internal_dram_bytes\": %u,\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    printf("  \"free_psram_bytes\": %u,\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    printf("  \"fe_batch_ms\": %.2f,\n", fe_batch_ms);
+    printf("  \"fe_ring_warmup_ms\": %.2f,\n", warmup_us / 1000.0);
+    printf("  \"fe_ring_hop32_ms\": %.2f,\n", fe_ring_ms);
+    printf("  \"ring_breakdown_ms\": {\"ingest\": %.2f, \"dwt\": %.2f, \"fft\": %.2f, \"norm\": %.2f},\n",
+           (hop_ingest_sum / 10.0) / 1000.0,
+           (hop_dwt_sum / 10.0) / 1000.0,
+           (hop_fft_sum / 10.0) / 1000.0,
+           (hop_norm_sum / 10.0) / 1000.0);
+    printf("  \"ring_speedup_x\": %.2f,\n", fe_batch_ms / fe_ring_ms);
+    printf("  \"full157k_pie_ms\": %.2f,\n", full_pie_ms);
+    printf("  \"lite71k_pie_ms\": %.2f,\n", lite_pie_ms);
+    printf("  \"batch_e2e_full_ms\": %.2f,\n", fe_batch_ms + full_pie_ms);
+    printf("  \"streaming_e2e_full_ms\": %.2f,\n", fe_ring_ms + full_pie_ms);
+    printf("  \"streaming_e2e_lite_ms\": %.2f,\n", fe_ring_ms + lite_pie_ms);
+    printf("  \"fe_max_abs_diff\": %.6e,\n", fe_max_diff);
+    printf("  \"fe_mean_abs_diff\": %.6e,\n", fe_mean_diff);
+    printf("  \"logit_max_abs_diff\": %.6e,\n", logit_max_diff);
+    printf("  \"pred_batch\": %d,\n", pred_batch);
+    printf("  \"pred_ring\": %d,\n", pred_ring);
+    printf("  \"argmax_match\": %s\n", (pred_batch == pred_ring) ? "true" : "false");
+    printf("}\n");
+    printf("RING_BENCH_JSON_END\n");
+    fflush(stdout);
+
+    while (1) vTaskDelay(pdMS_TO_TICKS(1000));
+}

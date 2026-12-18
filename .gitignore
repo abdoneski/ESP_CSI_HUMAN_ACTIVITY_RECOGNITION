@@ -1,7 +1,11 @@
-# ESP-IDF build & component artifacts
+# ESP-IDF build, IDE, & component artifacts
 **/build/
 **/managed_components/
-sdkconfig.old
+**/sdkconfig.old
+.vscode/
+.clangd
+**/.vscode/
+**/.clangd
 
 # Python caches
 **/__pycache__/
@@ -11,15 +15,24 @@ sdkconfig.old
 # Datasets, archives, & precomputed feature caches
 model_trainer/ESP-Fi_dataset/
 model_trainer/cache/
+gin/
+test/
+prompt.md
+esp32-s3-bench/
+esp32-s3-link-bench/
+model-compressor/
 *.rar
 *.zip
 *.tar.gz
+*.zst
 *.npz
 *.npy
 *.h5
 
 # Model checkpoints & compiled binary weights
 *.pth
+!model_trainer/model_out/rigorous_audit/best_audited_seed*.pth
+!model_trainer/model_out/rigorous_audit/best_polar_seed666.pth
 *.pt
 *.onnx
 *.tflite
