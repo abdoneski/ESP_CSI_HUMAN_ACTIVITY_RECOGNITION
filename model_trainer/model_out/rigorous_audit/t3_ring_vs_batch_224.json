@@ -1,0 +1,66 @@
+{
+  "protocol": "Exact C DSP kernels (csi_opt_kernels.c) compiled with gcc -O3 on 224 untouched Seed-666 ESP-Fi trials (warmup prev[-320:]+cur[:630], then 10x32-pkt hops)",
+  "n_trials": 224,
+  "global_fe_mean_abs_diff": 0.0008029568125493824,
+  "global_fe_max_abs_diff": 3.1192429065704346,
+  "per_channel_diff": {
+    "Ch0_Amp": {
+      "mean_abs_diff": 1.1502864936119295e-06,
+      "p95_abs_diff": 2.86102294921875e-06,
+      "max_abs_diff": 0.0001119077205657959
+    },
+    "Ch1_DiffAmp": {
+      "mean_abs_diff": 8.839531346893637e-07,
+      "p95_abs_diff": 2.6226043701171875e-06,
+      "max_abs_diff": 1.621246337890625e-05
+    },
+    "Ch2_DWT_cA3": {
+      "mean_abs_diff": 0.006417908705770969,
+      "p95_abs_diff": 0.020357884466648102,
+      "max_abs_diff": 3.1192429065704346
+    },
+    "Ch3_SanPhase": {
+      "mean_abs_diff": 1.735004730107903e-06,
+      "p95_abs_diff": 6.9141387939453125e-06,
+      "max_abs_diff": 0.00010633468627929688
+    },
+    "Ch4_DiffSanPhase": {
+      "mean_abs_diff": 3.624678299729567e-07,
+      "p95_abs_diff": 1.1622905731201172e-06,
+      "max_abs_diff": 3.814697265625e-06
+    },
+    "Ch5_DopplerPos": {
+      "mean_abs_diff": 5.573853059104295e-07,
+      "p95_abs_diff": 1.6391277313232422e-06,
+      "max_abs_diff": 3.349781036376953e-05
+    },
+    "Ch6_DopplerNeg": {
+      "mean_abs_diff": 5.875467081750685e-07,
+      "p95_abs_diff": 1.7285346984863281e-06,
+      "max_abs_diff": 3.4809112548828125e-05
+    },
+    "Ch7_ConjDoppler": {
+      "mean_abs_diff": 4.6820730403851485e-07,
+      "p95_abs_diff": 1.3113021850585938e-06,
+      "max_abs_diff": 1.71661376953125e-05
+    }
+  },
+  "batch_c_dsp": {
+    "acc": 91.0714,
+    "f1": 90.8534,
+    "fall_recall": 100.0
+  },
+  "ring_buffer_c_dsp": {
+    "acc": 91.0714,
+    "f1": 90.8534,
+    "fall_recall": 100.0
+  },
+  "ring_minus_batch_acc_pp": 0.0,
+  "prediction_agreement_n": 224,
+  "prediction_agreement_pct": 100.0,
+  "logit_mean_abs_diff": 0.005221279338002205,
+  "logit_max_abs_diff": 0.16298770904541016,
+  "mcnemar_batch_only": 0,
+  "mcnemar_ring_only": 0,
+  "mcnemar_exact_p": 1.0
+}

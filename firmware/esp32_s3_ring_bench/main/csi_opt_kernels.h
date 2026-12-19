@@ -35,6 +35,8 @@ void csi_extract_features_opt(const int8_t *raw_iq_950x104, float *out_8x33x28, 
 void csi_ring_fe_init(void);
 void csi_ring_fe_warmup(const int8_t *raw_iq_950x104, float *out_8x33x28);
 void csi_ring_fe_push_hop32(const int8_t *new_32x104, float *out_8x33x28, ring_fe_profile_t *prof);
+void csi_ring_fe_push_hop32_subset(const int8_t *new_32x104, const uint8_t *sel_sc, int K, float *out_8x33x28, ring_fe_profile_t *prof);
+int64_t bench_subcarrier_selector_us(int K, uint8_t *out_sel_sc);
 
 /* Also benchmark generic smaller variants (Lite 8-ch and ESPFiCNN 3-ch) on ESP32-S3 PIE SIMD */
 int64_t bench_lite_8ch_pie_us(void);

@@ -54,7 +54,7 @@ void app_main(void) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 
-    /* 2. Incremental Ring-Buffer Warmup (t=0..949) + 10 Consecutive 32-Packet Hops */
+    /* 2. Incremental Ring-Buffer Warmup (t=0..949) + 10 Consecutive 32-Packet Hops (K=52) */
     int64_t tw0 = esp_timer_get_time();
     csi_ring_fe_warmup(g_stream_iq, g_feat_ring);
     int64_t warmup_us = esp_timer_get_time() - tw0;
@@ -72,12 +72,21 @@ void app_main(void) {
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 
-    /* 3. Exact Feature Fidelity Check on Shifted Window (t=320..1269): Ring vs Batch */
+    /* 3. Per-channel & global feature fidelity on shifted window (t=320..1269): Ring vs Batch */
     float fe_max_diff = 0.0f, fe_sum_diff = 0.0f;
-    for (int i = 0; i < 8 * 33 * 28; i++) {
-        float d = fabsf(g_feat_batch[i] - g_feat_ring[i]);
-        fe_sum_diff += d;
-        if (d > fe_max_diff) fe_max_diff = d;
+    float ch_max_diff[8] = {0}, ch_mean_diff[8] = {0};
+    for (int ch = 0; ch < 8; ch++) {
+        float csum = 0.0f, cmax = 0.0f;
+        for (int i = 0; i < 924; i++) {
+            int idx = ch * 924 + i;
+            float d = fabsf(g_feat_batch[idx] - g_feat_ring[idx]);
+            csum += d;
+            if (d > cmax) cmax = d;
+            fe_sum_diff += d;
+            if (d > fe_max_diff) fe_max_diff = d;
+        }
+        ch_mean_diff[ch] = csum / 924.0f;
+        ch_max_diff[ch]  = cmax;
     }
     float fe_mean_diff = fe_sum_diff / (float)(8 * 33 * 28);
 
@@ -112,6 +121,43 @@ void app_main(void) {
     double full_pie_ms = (pie_sum / 5.0) / 1000.0;
     double lite_pie_ms = (lite_sum / 5.0) / 1000.0;
 
+    /* 5. Silicon K-subset sweep (K in {4, 8, 16, 52}) + SubcarrierSelectorNet (1,761 params) */
+    const int ks[4] = {4, 8, 16, 52};
+    double sel_ms[4], k_dsp_ms[4], k_ing_ms[4], k_dwt_ms[4], k_fft_ms[4], k_nrm_ms[4];
+    uint8_t sel_sc[52];
+
+    for (int ki = 0; ki < 4; ki++) {
+        int K = ks[ki];
+        csi_ring_fe_warmup(g_stream_iq, g_feat_ring);
+
+        int64_t ssum = 0;
+        for (int r = 0; r < 10; r++) {
+            ssum += bench_subcarrier_selector_us(K, sel_sc);
+        }
+        sel_ms[ki] = (ssum / 10.0) / 1000.0;
+
+        int64_t kt = 0, king = 0, kdwt = 0, kfft = 0, knrm = 0;
+        for (int h = 0; h < 10; h++) {
+            const int8_t *hop_ptr = g_stream_iq + (950 + h * 32) * 104;
+            if (K == 52) {
+                csi_ring_fe_push_hop32(hop_ptr, g_feat_ring, &rprof);
+            } else {
+                csi_ring_fe_push_hop32_subset(hop_ptr, sel_sc, K, g_feat_ring, &rprof);
+            }
+            kt   += rprof.t_total_us;
+            king += rprof.t_ingest_us;
+            kdwt += rprof.t_dwt_us;
+            kfft += rprof.t_fft_us;
+            knrm += rprof.t_norm_us;
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
+        k_dsp_ms[ki] = (kt / 10.0) / 1000.0;
+        k_ing_ms[ki] = (king / 10.0) / 1000.0;
+        k_dwt_ms[ki] = (kdwt / 10.0) / 1000.0;
+        k_fft_ms[ki] = (kfft / 10.0) / 1000.0;
+        k_nrm_ms[ki] = (knrm / 10.0) / 1000.0;
+    }
+
     printf("\nRING_BENCH_JSON_BEGIN\n");
     printf("{\n");
     printf("  \"chip\": \"ESP32-S3_rev%d\",\n", ci.revision);
@@ -133,10 +179,26 @@ void app_main(void) {
     printf("  \"streaming_e2e_lite_ms\": %.2f,\n", fe_ring_ms + lite_pie_ms);
     printf("  \"fe_max_abs_diff\": %.6e,\n", fe_max_diff);
     printf("  \"fe_mean_abs_diff\": %.6e,\n", fe_mean_diff);
+    printf("  \"ch_mean_abs_diff\": [%.6e, %.6e, %.6e, %.6e, %.6e, %.6e, %.6e, %.6e],\n",
+           ch_mean_diff[0], ch_mean_diff[1], ch_mean_diff[2], ch_mean_diff[3],
+           ch_mean_diff[4], ch_mean_diff[5], ch_mean_diff[6], ch_mean_diff[7]);
+    printf("  \"ch_max_abs_diff\": [%.6e, %.6e, %.6e, %.6e, %.6e, %.6e, %.6e, %.6e],\n",
+           ch_max_diff[0], ch_max_diff[1], ch_max_diff[2], ch_max_diff[3],
+           ch_max_diff[4], ch_max_diff[5], ch_max_diff[6], ch_max_diff[7]);
     printf("  \"logit_max_abs_diff\": %.6e,\n", logit_max_diff);
     printf("  \"pred_batch\": %d,\n", pred_batch);
     printf("  \"pred_ring\": %d,\n", pred_ring);
-    printf("  \"argmax_match\": %s\n", (pred_batch == pred_ring) ? "true" : "false");
+    printf("  \"argmax_match\": %s,\n", (pred_batch == pred_ring) ? "true" : "false");
+    printf("  \"selector_params\": 1761,\n");
+    printf("  \"k_sweep_ms\": {\n");
+    for (int ki = 0; ki < 4; ki++) {
+        printf("    \"%d\": {\"selector_ms\": %.2f, \"ring_dsp_ms\": %.2f, \"ingest_ms\": %.2f, \"dwt_ms\": %.2f, \"fft_ms\": %.2f, \"norm_ms\": %.2f, \"streaming_e2e_full_ms\": %.2f, \"streaming_e2e_lite_ms\": %.2f, \"streaming_e2e_full_with_sel_ms\": %.2f, \"streaming_e2e_lite_with_sel_ms\": %.2f}%s\n",
+               ks[ki], sel_ms[ki], k_dsp_ms[ki], k_ing_ms[ki], k_dwt_ms[ki], k_fft_ms[ki], k_nrm_ms[ki],
+               k_dsp_ms[ki] + full_pie_ms, k_dsp_ms[ki] + lite_pie_ms,
+               k_dsp_ms[ki] + full_pie_ms + sel_ms[ki], k_dsp_ms[ki] + lite_pie_ms + sel_ms[ki],
+               (ki < 3) ? "," : "");
+    }
+    printf("  }\n");
     printf("}\n");
     printf("RING_BENCH_JSON_END\n");
     fflush(stdout);

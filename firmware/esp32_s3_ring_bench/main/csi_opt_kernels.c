@@ -679,11 +679,20 @@ EXT_RAM_BSS_ATTR static float g_rb_sre[950][52];  /* amp * cos(ph_san) */
 EXT_RAM_BSS_ATTR static float g_rb_sim[950][52];  /* amp * sin(ph_san) */
 EXT_RAM_BSS_ATTR static float g_rb_ur[950][52];   /* raw_re * amp / (amp + 1e-8) */
 EXT_RAM_BSS_ATTR static float g_rb_ui[950][52];   /* raw_im * amp / (amp + 1e-8) */
-EXT_RAM_BSS_ATTR static float g_rb_mag[28][8][33];
+EXT_RAM_BSS_ATTR static float g_rb_da[950][52];   /* incremental amp diff per slot */
+EXT_RAM_BSS_ATTR static float g_rb_dp[950][52];   /* incremental wrapped adj-phase diff (zero extra atan2f) */
+EXT_RAM_BSS_ATTR static float g_rb_sc_mag[28][52][8][33];   /* 1.54 MB PSRAM: raw unnormalized per-SC magnitudes */
+EXT_RAM_BSS_ATTR static float g_rb_dc[28][52][10][2];      /* 116 KB PSRAM: sparse Hann DFT leakage bins (re, im) */
+/* g_rb_dc slots: 0,1=Ch0(f=0,1); 2,3=Ch2(f=0,1); 4,5,6=Ch5/6(f=0,1,63); 7,8,9=Ch7(f=0,1,63) */
 
 static double g_rb_sum_a[52], g_rb_sum_a2[52];
+static double g_rb_sum_da[52], g_rb_sum_da2[52];
+static double g_rb_sum_dp[52], g_rb_sum_dp2[52];
 static double g_rb_sum_sre[52], g_rb_sum_sim[52];
 static double g_rb_sum_cr[52], g_rb_sum_ci[52];
+static float  g_rb_blk_max[30][52];   /* 30 blocks x 32 pkts >= 950 for O(30) max_a scan */
+static int    g_rb_has_prev = 0;
+static float  g_rb_prev_a[52];
 static float  g_rb_dwt_buf[128], g_rb_an_buf[128];
 static int    g_rb_pkt_head = 0;   /* oldest packet slot in [0..949] */
 static int    g_rb_frm_head = 0;   /* oldest frame slot in [0..27] */
@@ -692,7 +701,8 @@ static inline void rb_ingest_packet(int slot, const int8_t *row, int sign_add) {
     /* First pass: phase unwrap + OLS slope only when adding */
     if (sign_add > 0) {
         const float inv_k_denom = 1.0f / 11713.0f;
-        float row_uw[52], mean_uw = 0.0f;
+        float row_uw[52], row_dp[52], mean_uw = 0.0f;
+        row_dp[0] = 0.0f;
         for (int sc = 0; sc < 52; sc++) {
             float ph = atan2f((float)row[sc * 2], (float)row[sc * 2 + 1]);
             if (sc == 0) {
@@ -702,6 +712,7 @@ static inline void rb_ingest_packet(int slot, const int8_t *row, int sign_add) {
                 while (diff >  3.14159265f) diff -= 6.28318530f;
                 while (diff < -3.14159265f) diff += 6.28318530f;
                 row_uw[sc] = row_uw[sc - 1] + diff;
+                row_dp[sc] = diff;   /* reuse wrapped adj-phase diff directly */
             }
             mean_uw += row_uw[sc];
         }
@@ -709,10 +720,13 @@ static inline void rb_ingest_packet(int slot, const int8_t *row, int sign_add) {
         float slope = 0.0f;
         for (int sc = 0; sc < 52; sc++) slope += ((float)sc - 25.5f) * (row_uw[sc] - mean_uw);
         slope *= inv_k_denom;
+        int blk = slot >> 5;   /* 32-pkt block index in [0..29] */
         for (int sc = 0; sc < 52; sc++) {
             float im = (float)row[sc * 2];
             float re = (float)row[sc * 2 + 1];
             float a = sqrtf(re * re + im * im);
+            float da = g_rb_has_prev ? (a - g_rb_prev_a[sc]) : 0.0f;
+            float dp = row_dp[sc];
             float phs = row_uw[sc] - (slope * ((float)sc - 25.5f) + mean_uw);
             float sre = a * cosf(phs);
             float sim = a * sinf(phs);
@@ -722,13 +736,21 @@ static inline void rb_ingest_packet(int slot, const int8_t *row, int sign_add) {
 
             g_rb_ph[slot][sc]  = phs;
             g_rb_amp[slot][sc] = a;
+            g_rb_da[slot][sc]  = da;
+            g_rb_dp[slot][sc]  = dp;
             g_rb_sre[slot][sc] = sre;
             g_rb_sim[slot][sc] = sim;
             g_rb_ur[slot][sc]  = ur;
             g_rb_ui[slot][sc]  = ui;
+            g_rb_prev_a[sc]    = a;
+            if (a > g_rb_blk_max[blk][sc]) g_rb_blk_max[blk][sc] = a;
 
             g_rb_sum_a[sc]   += (double)a;
             g_rb_sum_a2[sc]  += (double)a * (double)a;
+            g_rb_sum_da[sc]  += (double)da;
+            g_rb_sum_da2[sc] += (double)da * (double)da;
+            g_rb_sum_dp[sc]  += (double)dp;
+            g_rb_sum_dp2[sc] += (double)dp * (double)dp;
             g_rb_sum_sre[sc] += (double)sre;
             g_rb_sum_sim[sc] += (double)sim;
             if (sc > 0) {
@@ -737,11 +759,23 @@ static inline void rb_ingest_packet(int slot, const int8_t *row, int sign_add) {
                 g_rb_sum_ci[sc] += (double)(ui * pur - ur * pui);
             }
         }
+        g_rb_has_prev = 1;
     } else {
+        int blk = slot >> 5;
+        if ((slot & 31) == 0) {
+            /* Starting to overwrite this 32-packet block; clear its tracked max */
+            for (int sc = 0; sc < 52; sc++) g_rb_blk_max[blk][sc] = 0.0f;
+        }
         for (int sc = 0; sc < 52; sc++) {
-            double a = (double)g_rb_amp[slot][sc];
+            double a  = (double)g_rb_amp[slot][sc];
+            double da = (double)g_rb_da[slot][sc];
+            double dp = (double)g_rb_dp[slot][sc];
             g_rb_sum_a[sc]   -= a;
             g_rb_sum_a2[sc]  -= a * a;
+            g_rb_sum_da[sc]  -= da;
+            g_rb_sum_da2[sc] -= da * da;
+            g_rb_sum_dp[sc]  -= dp;
+            g_rb_sum_dp2[sc] -= dp * dp;
             g_rb_sum_sre[sc] -= (double)g_rb_sre[slot][sc];
             g_rb_sum_sim[sc] -= (double)g_rb_sim[slot][sc];
             if (sc > 0) {
@@ -754,17 +788,116 @@ static inline void rb_ingest_packet(int slot, const int8_t *row, int sign_add) {
     }
 }
 
-static void rb_normalize_output(float *out_8x33x28) {
+static void rb_assemble_and_norm(const uint8_t *sel_sc, int K, float *out_8x33x28) {
+    /* Exact 3-tap Sparse Hann DFT correction: W(0)=+1, W(1)=W(63)=-0.5, W(f)=0 for f in [2..62] */
+    float mu_a[52], inv_sd_a[52], inv_safe_mu[52];
+    float msre[52], msim[52], mcr[52], mci[52];
+    for (int sc = 0; sc < 52; sc++) {
+        float ma = (float)(g_rb_sum_a[sc] / 950.0);
+        float va = (float)(g_rb_sum_a2[sc] / 950.0) - ma * ma;
+        if (va < 0.0f) va = 0.0f;
+        mu_a[sc] = ma;
+        inv_sd_a[sc] = 1.0f / (sqrtf(va) + 1e-8f);
+        inv_safe_mu[sc] = 1.0f / ((ma > 1e-3f) ? ma : 1e-3f);
+        msre[sc] = (float)(g_rb_sum_sre[sc] / 950.0);
+        msim[sc] = (float)(g_rb_sum_sim[sc] / 950.0);
+        mcr[sc]  = (float)(g_rb_sum_cr[sc] / 950.0);
+        mci[sc]  = (float)(g_rb_sum_ci[sc] / 950.0);
+    }
+
+    const int use_full = (sel_sc == NULL);
+    const int n_sc = use_full ? 52 : K;
+    const float invK = 1.0f / (float)n_sc;
+    const float invK7 = use_full ? (1.0f / 51.0f) : invK;
+
+    for (int ch = 0; ch < 8; ch++) memset(out_8x33x28 + ch * 924, 0, 924 * sizeof(float));
+
+    for (int fr = 0; fr < 28; fr++) {
+        int fslot = g_rb_frm_head + fr;
+        if (fslot >= 28) fslot -= 28;
+        for (int si = 0; si < n_sc; si++) {
+            int sc = use_full ? si : (int)sel_sc[si];
+            float ma = mu_a[sc];
+            float isa = inv_sd_a[sc];
+            float imu = inv_safe_mu[sc];
+            float sr = msre[sc], sim_m = msim[sc];
+
+            const float *m0 = g_rb_sc_mag[fslot][sc][0];
+            const float *m1 = g_rb_sc_mag[fslot][sc][1];
+            const float *m2 = g_rb_sc_mag[fslot][sc][2];
+            const float *m3 = g_rb_sc_mag[fslot][sc][3];
+            const float *m4 = g_rb_sc_mag[fslot][sc][4];
+            const float *m5 = g_rb_sc_mag[fslot][sc][5];
+            const float *m6 = g_rb_sc_mag[fslot][sc][6];
+            const float (*dc)[2] = g_rb_dc[fslot][sc];
+
+            float s0 = isa * invK;
+            float s5 = imu * invK;
+
+            /* Ch0 (raw_amp - mu_a) * inv_sd_a */
+            {
+                float r0 = dc[0][0] - ma, i0 = dc[0][1];
+                float r1 = dc[1][0] + 0.5f * ma, i1 = dc[1][1];
+                out_8x33x28[0 * 924 + 0 * 28 + fr] += sqrtf(r0 * r0 + i0 * i0) * s0;
+                out_8x33x28[0 * 924 + 1 * 28 + fr] += sqrtf(r1 * r1 + i1 * i1) * s0;
+                for (int f = 2; f < 33; f++) out_8x33x28[0 * 924 + f * 28 + fr] += m0[f] * s0;
+            }
+            /* Ch1 (diff raw_amp) * inv_sd_a */
+            for (int f = 0; f < 33; f++) out_8x33x28[1 * 924 + f * 28 + fr] += m1[f] * s0;
+
+            /* Ch2 (dwt(raw_amp) - mu_a) * inv_sd_a */
+            {
+                float r0 = dc[2][0] - ma, i0 = dc[2][1];
+                float r1 = dc[3][0] + 0.5f * ma, i1 = dc[3][1];
+                out_8x33x28[2 * 924 + 0 * 28 + fr] += sqrtf(r0 * r0 + i0 * i0) * s0;
+                out_8x33x28[2 * 924 + 1 * 28 + fr] += sqrtf(r1 * r1 + i1 * i1) * s0;
+                for (int f = 2; f < 33; f++) out_8x33x28[2 * 924 + f * 28 + fr] += m2[f] * s0;
+            }
+            /* Ch3, Ch4 (sanitized phase & diff: exact, no rescaling) */
+            for (int f = 0; f < 33; f++) {
+                out_8x33x28[3 * 924 + f * 28 + fr] += m3[f] * invK;
+                out_8x33x28[4 * 924 + f * 28 + fr] += m4[f] * invK;
+            }
+            /* Ch5, Ch6 (raw sre+j*sim - mean_s) * inv_safe_mu */
+            {
+                float r0 = dc[4][0] - sr, i0 = dc[4][1] - sim_m;
+                float d0 = sqrtf(r0 * r0 + i0 * i0) * s5;
+                out_8x33x28[5 * 924 + 0 * 28 + fr] += d0;
+                out_8x33x28[6 * 924 + 0 * 28 + fr] += d0;
+
+                float r1 = dc[5][0] + 0.5f * sr, i1 = dc[5][1] + 0.5f * sim_m;
+                float r63 = dc[6][0] + 0.5f * sr, i63 = dc[6][1] + 0.5f * sim_m;
+                out_8x33x28[5 * 924 + 1 * 28 + fr] += sqrtf(r1 * r1 + i1 * i1) * s5;
+                out_8x33x28[6 * 924 + 1 * 28 + fr] += sqrtf(r63 * r63 + i63 * i63) * s5;
+                for (int f = 2; f < 33; f++) {
+                    out_8x33x28[5 * 924 + f * 28 + fr] += m5[f] * s5;
+                    out_8x33x28[6 * 924 + f * 28 + fr] += m6[f] * s5;
+                }
+            }
+            /* Ch7 (conjugate cross-product): skip sc==0 for full K=52 to match batch exactly */
+            if (!(use_full && sc == 0)) {
+                int sp = (sc == 0) ? 1 : sc;
+                float s7 = (inv_safe_mu[sp] * inv_safe_mu[sp - 1]) * invK7;
+                float cr = mcr[sp], ci = mci[sp];
+                const float *m7 = g_rb_sc_mag[fslot][sc][7];
+
+                float r0 = dc[7][0] - cr, i0 = dc[7][1] - ci;
+                float r1 = dc[8][0] + 0.5f * cr, i1 = dc[8][1] + 0.5f * ci;
+                float r63 = dc[9][0] + 0.5f * cr, i63 = dc[9][1] + 0.5f * ci;
+                out_8x33x28[7 * 924 + 0 * 28 + fr] += sqrtf(r0 * r0 + i0 * i0) * s7;
+                out_8x33x28[7 * 924 + 1 * 28 + fr] += 0.5f * (sqrtf(r1 * r1 + i1 * i1) + sqrtf(r63 * r63 + i63 * i63)) * s7;
+                for (int f = 2; f < 33; f++) out_8x33x28[7 * 924 + f * 28 + fr] += m7[f] * s7;
+            }
+        }
+    }
+
     for (int ch = 0; ch < 8; ch++) {
         float *p = out_8x33x28 + ch * 924;
         double m = 0.0;
-        for (int fr = 0; fr < 28; fr++) {
-            int fslot = (g_rb_frm_head + fr) % 28;
-            for (int f = 0; f < 33; f++) {
-                float v = log1pf(g_rb_mag[fslot][ch][f]);
-                p[f * 28 + fr] = v;
-                m += (double)v;
-            }
+        for (int i = 0; i < 924; i++) {
+            float v = log1pf(p[i]);
+            p[i] = v;
+            m += (double)v;
         }
         float mf = (float)(m / 924.0);
         double s = 0.0;
@@ -780,137 +913,147 @@ static void rb_normalize_output(float *out_8x33x28) {
 void csi_ring_fe_init(void) {
     memset(g_rb_sum_a, 0, sizeof(g_rb_sum_a));
     memset(g_rb_sum_a2, 0, sizeof(g_rb_sum_a2));
+    memset(g_rb_sum_da, 0, sizeof(g_rb_sum_da));
+    memset(g_rb_sum_da2, 0, sizeof(g_rb_sum_da2));
+    memset(g_rb_sum_dp, 0, sizeof(g_rb_sum_dp));
+    memset(g_rb_sum_dp2, 0, sizeof(g_rb_sum_dp2));
     memset(g_rb_sum_sre, 0, sizeof(g_rb_sum_sre));
     memset(g_rb_sum_sim, 0, sizeof(g_rb_sum_sim));
     memset(g_rb_sum_cr, 0, sizeof(g_rb_sum_cr));
     memset(g_rb_sum_ci, 0, sizeof(g_rb_sum_ci));
-    memset(g_rb_mag, 0, sizeof(g_rb_mag));
+    memset(g_rb_blk_max, 0, sizeof(g_rb_blk_max));
+    memset(g_rb_prev_a, 0, sizeof(g_rb_prev_a));
+    memset(g_rb_sc_mag, 0, sizeof(g_rb_sc_mag));
+    memset(g_rb_dc, 0, sizeof(g_rb_dc));
+    g_rb_has_prev = 0;
     g_rb_pkt_head = 0;
     g_rb_frm_head = 0;
+}
+
+static inline void rb_compute_raw_frame_sc(int fslot, int sc, const int *slots, const int *prev_slots, const float *dwt_raw_off42) {
+    float fft_r[64], fft_i[64];
+    float *m0 = g_rb_sc_mag[fslot][sc][0];
+    float *m1 = g_rb_sc_mag[fslot][sc][1];
+    float *m2 = g_rb_sc_mag[fslot][sc][2];
+    float *m3 = g_rb_sc_mag[fslot][sc][3];
+    float *m4 = g_rb_sc_mag[fslot][sc][4];
+    float *m5 = g_rb_sc_mag[fslot][sc][5];
+    float *m6 = g_rb_sc_mag[fslot][sc][6];
+    float *m7 = g_rb_sc_mag[fslot][sc][7];
+    float (*dc)[2] = g_rb_dc[fslot][sc];
+
+    /* 1. Ch0 (raw_amp) & Ch1 (diff raw_amp) */
+    for (int k = 0; k < 64; k++) {
+        float w = g_hann64[k];
+        float a_cur = g_rb_amp[slots[k]][sc];
+        float a_prv = g_rb_amp[prev_slots[k]][sc];
+        fft_r[k] = a_cur * w;
+        fft_i[k] = (a_cur - a_prv) * w;
+    }
+    fft64_opt(fft_r, fft_i);
+    for (int f = 0; f < 33; f++) {
+        int fm = (f == 0) ? 0 : (64 - f);
+        float ar = 0.5f * (fft_r[f] + fft_r[fm]), ai = 0.5f * (fft_i[f] - fft_i[fm]);
+        float dr = 0.5f * (fft_i[f] + fft_i[fm]), di = 0.5f * (fft_r[fm] - fft_r[f]);
+        if (f == 0) { dc[0][0] = ar; dc[0][1] = ai; }
+        if (f == 1) { dc[1][0] = ar; dc[1][1] = ai; }
+        m0[f] = sqrtf(ar * ar + ai * ai);
+        m1[f] = sqrtf(dr * dr + di * di);
+    }
+
+    /* 2. Ch2 (dwt(raw_amp)) & Ch3 (ph_san) */
+    for (int k = 0; k < 64; k++) {
+        float w = g_hann64[k];
+        fft_r[k] = dwt_raw_off42[k] * w;
+        fft_i[k] = g_rb_ph[slots[k]][sc] * w;
+    }
+    fft64_opt(fft_r, fft_i);
+    for (int f = 0; f < 33; f++) {
+        int fm = (f == 0) ? 0 : (64 - f);
+        float ar = 0.5f * (fft_r[f] + fft_r[fm]), ai = 0.5f * (fft_i[f] - fft_i[fm]);
+        float dr = 0.5f * (fft_i[f] + fft_i[fm]), di = 0.5f * (fft_r[fm] - fft_r[f]);
+        if (f == 0) { dc[2][0] = ar; dc[2][1] = ai; }
+        if (f == 1) { dc[3][0] = ar; dc[3][1] = ai; }
+        m2[f] = sqrtf(ar * ar + ai * ai);
+        m3[f] = sqrtf(dr * dr + di * di);
+    }
+
+    /* 3. Ch4 (diff ph_san) */
+    for (int k = 0; k < 64; k++) {
+        fft_r[k] = (g_rb_ph[slots[k]][sc] - g_rb_ph[prev_slots[k]][sc]) * g_hann64[k];
+        fft_i[k] = 0.0f;
+    }
+    fft64_opt(fft_r, fft_i);
+    for (int f = 0; f < 33; f++) m4[f] = sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]);
+
+    /* 4. Ch5 (Doppler +) & Ch6 (Doppler -) on raw (sre, sim) */
+    for (int k = 0; k < 64; k++) {
+        float w = g_hann64[k];
+        fft_r[k] = g_rb_sre[slots[k]][sc] * w;
+        fft_i[k] = g_rb_sim[slots[k]][sc] * w;
+    }
+    fft64_opt(fft_r, fft_i);
+    dc[4][0] = fft_r[0];  dc[4][1] = fft_i[0];
+    dc[5][0] = fft_r[1];  dc[5][1] = fft_i[1];
+    dc[6][0] = fft_r[63]; dc[6][1] = fft_i[63];
+    m5[0] = m6[0] = sqrtf(fft_r[0] * fft_r[0] + fft_i[0] * fft_i[0]);
+    for (int f = 1; f < 32; f++) {
+        int nb = 64 - f;
+        m5[f] = sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]);
+        m6[f] = sqrtf(fft_r[nb] * fft_r[nb] + fft_i[nb] * fft_i[nb]);
+    }
+    m5[32] = m6[32] = sqrtf(fft_r[32] * fft_r[32] + fft_i[32] * fft_i[32]);
+
+    /* 5. Ch7 (raw conjugate cross-product; sc=0 paired with sc=1) */
+    int sp = (sc == 0) ? 1 : sc;
+    for (int k = 0; k < 64; k++) {
+        int sidx = slots[k];
+        float ur = g_rb_ur[sidx][sp], ui = g_rb_ui[sidx][sp];
+        float pur = g_rb_ur[sidx][sp - 1], pui = g_rb_ui[sidx][sp - 1];
+        float w = g_hann64[k];
+        fft_r[k] = (ur * pur + ui * pui) * w;
+        fft_i[k] = (ui * pur - ur * pui) * w;
+    }
+    fft64_opt(fft_r, fft_i);
+    dc[7][0] = fft_r[0];  dc[7][1] = fft_i[0];
+    dc[8][0] = fft_r[1];  dc[8][1] = fft_i[1];
+    dc[9][0] = fft_r[63]; dc[9][1] = fft_i[63];
+    m7[0] = sqrtf(fft_r[0] * fft_r[0] + fft_i[0] * fft_i[0]);
+    for (int f = 1; f < 32; f++) {
+        int nb = 64 - f;
+        float mp = sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]);
+        float mn = sqrtf(fft_r[nb] * fft_r[nb] + fft_i[nb] * fft_i[nb]);
+        m7[f] = 0.5f * (mp + mn);
+    }
+    m7[32] = sqrtf(fft_r[32] * fft_r[32] + fft_i[32] * fft_i[32]);
 }
 
 void csi_ring_fe_warmup(const int8_t *raw_iq_950x104, float *out_8x33x28) {
     csi_ring_fe_init();
     for (int t = 0; t < 950; t++) rb_ingest_packet(t, raw_iq_950x104 + t * 104, +1);
 
-    const float inv52 = 1.0f / 52.0f;
-    const float inv51 = 1.0f / 51.0f;
-    float fft_r[64], fft_i[64];
-
     for (int sc = 0; sc < 52; sc++) {
-        float mu_a = (float)(g_rb_sum_a[sc] / 950.0);
-        float var_a = (float)(g_rb_sum_a2[sc] / 950.0) - mu_a * mu_a;
-        if (var_a < 0.0f) var_a = 0.0f;
-        float inv_sd_a = 1.0f / (sqrtf(var_a) + 1e-8f);
-        float inv_safe_mu = 1.0f / ((mu_a > 1e-3f) ? mu_a : 1e-3f);
-        float inv_safe_mu_prev = (sc > 0)
-            ? (1.0f / ((((float)(g_rb_sum_a[sc - 1] / 950.0)) > 1e-3f) ? (float)(g_rb_sum_a[sc - 1] / 950.0) : 1e-3f))
-            : 1.0f;
-
-        float cmr = (float)(g_rb_sum_sre[sc] / 950.0) * inv_safe_mu;
-        float cmi = (float)(g_rb_sum_sim[sc] / 950.0) * inv_safe_mu;
-        float jmr = (sc > 0) ? (float)(g_rb_sum_cr[sc] / 950.0) * inv_safe_mu * inv_safe_mu_prev : 0.0f;
-        float jmi = (sc > 0) ? (float)(g_rb_sum_ci[sc] / 950.0) * inv_safe_mu * inv_safe_mu_prev : 0.0f;
-
-        for (int t = 0; t < 950; t++) {
-            g_ofe_an[t] = (g_rb_amp[t][sc] - mu_a) * inv_sd_a;
-            g_ofe_re[t] = g_rb_sre[t][sc] * inv_safe_mu;
-            g_ofe_im[t] = g_rb_sim[t][sc] * inv_safe_mu;
-            if (sc > 0) {
-                float ur = g_rb_ur[t][sc], ui = g_rb_ui[t][sc];
-                float pur = g_rb_ur[t][sc - 1], pui = g_rb_ui[t][sc - 1];
-                g_ofe_cr[t] = (ur * pur + ui * pui) * inv_safe_mu * inv_safe_mu_prev;
-                g_ofe_ci[t] = (ui * pur - ur * pui) * inv_safe_mu * inv_safe_mu_prev;
-            }
-        }
-        dwt_db4_l3_opt(g_ofe_an, 950, g_ofe_dwt);
+        for (int t = 0; t < 950; t++) g_ofe_amp[t] = g_rb_amp[t][sc];
+        dwt_db4_l3_opt(g_ofe_amp, 950, g_ofe_dwt);
 
         for (int fr = 0; fr < 28; fr++) {
             int t0 = fr * 32;
+            int slots[64], prev_slots[64];
             for (int k = 0; k < 64; k++) {
                 int idx = t0 + k;
-                float w = g_hann64[k];
-                float dv = (idx == 0) ? 0.0f : (g_ofe_an[idx] - g_ofe_an[idx - 1]);
-                fft_r[k] = g_ofe_an[idx] * w;
-                fft_i[k] = dv * w;
+                slots[k] = idx;
+                prev_slots[k] = (idx == 0) ? 0 : (idx - 1);
             }
-            fft64_opt(fft_r, fft_i);
-            for (int f = 0; f < 33; f++) {
-                int fm = (f == 0) ? 0 : (64 - f);
-                float ar = 0.5f * (fft_r[f] + fft_r[fm]), ai = 0.5f * (fft_i[f] - fft_i[fm]);
-                float dr = 0.5f * (fft_i[f] + fft_i[fm]), di = 0.5f * (fft_r[fm] - fft_r[f]);
-                g_rb_mag[fr][0][f] += sqrtf(ar * ar + ai * ai) * inv52;
-                g_rb_mag[fr][1][f] += sqrtf(dr * dr + di * di) * inv52;
-            }
-
-            for (int k = 0; k < 64; k++) {
-                float w = g_hann64[k];
-                fft_r[k] = g_ofe_dwt[t0 + k] * w;
-                fft_i[k] = g_rb_ph[t0 + k][sc] * w;
-            }
-            fft64_opt(fft_r, fft_i);
-            for (int f = 0; f < 33; f++) {
-                int fm = (f == 0) ? 0 : (64 - f);
-                float ar = 0.5f * (fft_r[f] + fft_r[fm]), ai = 0.5f * (fft_i[f] - fft_i[fm]);
-                float dr = 0.5f * (fft_i[f] + fft_i[fm]), di = 0.5f * (fft_r[fm] - fft_r[f]);
-                g_rb_mag[fr][2][f] += sqrtf(ar * ar + ai * ai) * inv52;
-                g_rb_mag[fr][3][f] += sqrtf(dr * dr + di * di) * inv52;
-            }
-
-            for (int k = 0; k < 64; k++) {
-                int idx = t0 + k;
-                float dp = (idx == 0) ? 0.0f : (g_rb_ph[idx][sc] - g_rb_ph[idx - 1][sc]);
-                fft_r[k] = dp * g_hann64[k];
-                fft_i[k] = 0.0f;
-            }
-            fft64_opt(fft_r, fft_i);
-            for (int f = 0; f < 33; f++) {
-                g_rb_mag[fr][4][f] += sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]) * inv52;
-            }
-
-            for (int k = 0; k < 64; k++) {
-                float w = g_hann64[k];
-                fft_r[k] = (g_ofe_re[t0 + k] - cmr) * w;
-                fft_i[k] = (g_ofe_im[t0 + k] - cmi) * w;
-            }
-            fft64_opt(fft_r, fft_i);
-            float dc = sqrtf(fft_r[0] * fft_r[0] + fft_i[0] * fft_i[0]) * inv52;
-            g_rb_mag[fr][5][0] += dc;
-            g_rb_mag[fr][6][0] += dc;
-            for (int f = 1; f < 32; f++) {
-                int nb = 64 - f;
-                g_rb_mag[fr][5][f] += sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]) * inv52;
-                g_rb_mag[fr][6][f] += sqrtf(fft_r[nb] * fft_r[nb] + fft_i[nb] * fft_i[nb]) * inv52;
-            }
-            float nyq = sqrtf(fft_r[32] * fft_r[32] + fft_i[32] * fft_i[32]) * inv52;
-            g_rb_mag[fr][5][32] += nyq;
-            g_rb_mag[fr][6][32] += nyq;
-
-            if (sc > 0) {
-                for (int k = 0; k < 64; k++) {
-                    float w = g_hann64[k];
-                    fft_r[k] = (g_ofe_cr[t0 + k] - jmr) * w;
-                    fft_i[k] = (g_ofe_ci[t0 + k] - jmi) * w;
-                }
-                fft64_opt(fft_r, fft_i);
-                g_rb_mag[fr][7][0] += sqrtf(fft_r[0] * fft_r[0] + fft_i[0] * fft_i[0]) * inv51;
-                for (int f = 1; f < 32; f++) {
-                    int nb = 64 - f;
-                    float mp = sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]);
-                    float mn = sqrtf(fft_r[nb] * fft_r[nb] + fft_i[nb] * fft_i[nb]);
-                    g_rb_mag[fr][7][f] += 0.5f * (mp + mn) * inv51;
-                }
-                g_rb_mag[fr][7][32] += sqrtf(fft_r[32] * fft_r[32] + fft_i[32] * fft_i[32]) * inv51;
-            }
+            rb_compute_raw_frame_sc(fr, sc, slots, prev_slots, g_ofe_dwt + t0);
         }
     }
-    rb_normalize_output(out_8x33x28);
+    rb_assemble_and_norm(NULL, 52, out_8x33x28);
 }
 
-void csi_ring_fe_push_hop32(const int8_t *new_32x104, float *out_8x33x28, ring_fe_profile_t *prof) {
+static void rb_push_hop32_impl(const int8_t *new_32x104, const uint8_t *sel_sc, int K, float *out_8x33x28, ring_fe_profile_t *prof) {
     int64_t t0 = esp_timer_get_time();
 
-    /* 1. Evict oldest 32 packets, ingest newest 32 packets into same slots */
+    /* 1. Evict oldest 32 packets, ingest newest 32 packets (full 52-sc exact phase sanitization) */
     for (int j = 0; j < 32; j++) {
         int slot = g_rb_pkt_head + j;
         if (slot >= 950) slot -= 950;
@@ -921,139 +1064,40 @@ void csi_ring_fe_push_hop32(const int8_t *new_32x104, float *out_8x33x28, ring_f
     if (g_rb_pkt_head >= 950) g_rb_pkt_head -= 950;
     int64_t t1 = esp_timer_get_time();
 
-    /* Overwrite oldest frame slot in g_rb_mag[28][8][33] and advance frame head */
+    /* Overwrite oldest frame slot and advance frame head */
     int new_fslot = g_rb_frm_head;
-    memset(g_rb_mag[new_fslot], 0, sizeof(g_rb_mag[new_fslot]));
     g_rb_frm_head++;
     if (g_rb_frm_head >= 28) g_rb_frm_head = 0;
 
+    int slots[64], prev_slots[64];
+    for (int k = 0; k < 64; k++) {
+        int ps = (g_rb_pkt_head + 864 + k) % 950;
+        slots[k] = ps;
+        prev_slots[k] = (ps == 0) ? 949 : (ps - 1);
+    }
+
     int64_t acc_dwt = 0, acc_fft = 0;
-    const float inv52 = 1.0f / 52.0f;
-    const float inv51 = 1.0f / 51.0f;
-    float fft_r[64], fft_i[64];
+    const int use_full = (sel_sc == NULL);
+    const int n_sc = use_full ? 52 : K;
 
-    /* 2. Localized 128-pt db4 DWT + 5 paired-real 64-pt FFTs for ONLY newest frame (logical 864..927) */
-    for (int sc = 0; sc < 52; sc++) {
+    /* 2. Localized 128-pt db4 DWT on RAW amp + 5 raw paired-real 64-pt FFTs for newest frame ONLY */
+    for (int si = 0; si < n_sc; si++) {
+        int sc = use_full ? si : (int)sel_sc[si];
         int64_t td0 = esp_timer_get_time();
-        float mu_a = (float)(g_rb_sum_a[sc] / 950.0);
-        float var_a = (float)(g_rb_sum_a2[sc] / 950.0) - mu_a * mu_a;
-        if (var_a < 0.0f) var_a = 0.0f;
-        float inv_sd_a = 1.0f / (sqrtf(var_a) + 1e-8f);
-        float inv_safe_mu = 1.0f / ((mu_a > 1e-3f) ? mu_a : 1e-3f);
-        float mu_prev = (sc > 0) ? (float)(g_rb_sum_a[sc - 1] / 950.0) : 1.0f;
-        float inv_safe_mu_prev = 1.0f / ((mu_prev > 1e-3f) ? mu_prev : 1e-3f);
-
-        float cmr = (float)(g_rb_sum_sre[sc] / 950.0) * inv_safe_mu;
-        float cmi = (float)(g_rb_sum_sim[sc] / 950.0) * inv_safe_mu;
-        float jmr = (sc > 0) ? (float)(g_rb_sum_cr[sc] / 950.0) * inv_safe_mu * inv_safe_mu_prev : 0.0f;
-        float jmi = (sc > 0) ? (float)(g_rb_sum_ci[sc] / 950.0) * inv_safe_mu * inv_safe_mu_prev : 0.0f;
-
-        /* Logical indices [822..949] (128 samples); frame [864..927] sits at offset [42..105] */
         for (int i = 0; i < 128; i++) {
             int pslot = (g_rb_pkt_head + 822 + i) % 950;
-            g_rb_an_buf[i] = (g_rb_amp[pslot][sc] - mu_a) * inv_sd_a;
+            g_rb_an_buf[i] = g_rb_amp[pslot][sc];
         }
         dwt_db4_l3_opt(g_rb_an_buf, 128, g_rb_dwt_buf);
         int64_t td1 = esp_timer_get_time();
         acc_dwt += (td1 - td0);
 
-        /* Precompute circular packet slots for k=0..63 (logical 864..927) */
-        int slots[64], prev_slots[64];
-        for (int k = 0; k < 64; k++) {
-            int ps = (g_rb_pkt_head + 864 + k) % 950;
-            slots[k] = ps;
-            prev_slots[k] = (ps == 0) ? 949 : (ps - 1);
-        }
-
-        /* 1. Ch0 (amp_norm) & Ch1 (diff amp_norm) */
-        for (int k = 0; k < 64; k++) {
-            float w = g_hann64[k];
-            float a_cur = g_rb_an_buf[42 + k];
-            float a_prv = g_rb_an_buf[41 + k];
-            fft_r[k] = a_cur * w;
-            fft_i[k] = (a_cur - a_prv) * w;
-        }
-        fft64_opt(fft_r, fft_i);
-        for (int f = 0; f < 33; f++) {
-            int fm = (f == 0) ? 0 : (64 - f);
-            float ar = 0.5f * (fft_r[f] + fft_r[fm]), ai = 0.5f * (fft_i[f] - fft_i[fm]);
-            float dr = 0.5f * (fft_i[f] + fft_i[fm]), di = 0.5f * (fft_r[fm] - fft_r[f]);
-            g_rb_mag[new_fslot][0][f] += sqrtf(ar * ar + ai * ai) * inv52;
-            g_rb_mag[new_fslot][1][f] += sqrtf(dr * dr + di * di) * inv52;
-        }
-
-        /* 2. Ch2 (dwt) & Ch3 (ph_san) */
-        for (int k = 0; k < 64; k++) {
-            float w = g_hann64[k];
-            fft_r[k] = g_rb_dwt_buf[42 + k] * w;
-            fft_i[k] = g_rb_ph[slots[k]][sc] * w;
-        }
-        fft64_opt(fft_r, fft_i);
-        for (int f = 0; f < 33; f++) {
-            int fm = (f == 0) ? 0 : (64 - f);
-            float ar = 0.5f * (fft_r[f] + fft_r[fm]), ai = 0.5f * (fft_i[f] - fft_i[fm]);
-            float dr = 0.5f * (fft_i[f] + fft_i[fm]), di = 0.5f * (fft_r[fm] - fft_r[f]);
-            g_rb_mag[new_fslot][2][f] += sqrtf(ar * ar + ai * ai) * inv52;
-            g_rb_mag[new_fslot][3][f] += sqrtf(dr * dr + di * di) * inv52;
-        }
-
-        /* 3. Ch4 (diff ph_san) */
-        for (int k = 0; k < 64; k++) {
-            fft_r[k] = (g_rb_ph[slots[k]][sc] - g_rb_ph[prev_slots[k]][sc]) * g_hann64[k];
-            fft_i[k] = 0.0f;
-        }
-        fft64_opt(fft_r, fft_i);
-        for (int f = 0; f < 33; f++) {
-            g_rb_mag[new_fslot][4][f] += sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]) * inv52;
-        }
-
-        /* 4. Ch5 (Doppler +) & Ch6 (Doppler -) */
-        for (int k = 0; k < 64; k++) {
-            float w = g_hann64[k];
-            fft_r[k] = (g_rb_sre[slots[k]][sc] * inv_safe_mu - cmr) * w;
-            fft_i[k] = (g_rb_sim[slots[k]][sc] * inv_safe_mu - cmi) * w;
-        }
-        fft64_opt(fft_r, fft_i);
-        float dc = sqrtf(fft_r[0] * fft_r[0] + fft_i[0] * fft_i[0]) * inv52;
-        g_rb_mag[new_fslot][5][0] += dc;
-        g_rb_mag[new_fslot][6][0] += dc;
-        for (int f = 1; f < 32; f++) {
-            int nb = 64 - f;
-            g_rb_mag[new_fslot][5][f] += sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]) * inv52;
-            g_rb_mag[new_fslot][6][f] += sqrtf(fft_r[nb] * fft_r[nb] + fft_i[nb] * fft_i[nb]) * inv52;
-        }
-        float nyq = sqrtf(fft_r[32] * fft_r[32] + fft_i[32] * fft_i[32]) * inv52;
-        g_rb_mag[new_fslot][5][32] += nyq;
-        g_rb_mag[new_fslot][6][32] += nyq;
-
-        /* 5. Ch7 (Conjugate Cross-Product) */
-        if (sc > 0) {
-            float scale_pair = inv_safe_mu * inv_safe_mu_prev;
-            for (int k = 0; k < 64; k++) {
-                int sidx = slots[k];
-                float ur = g_rb_ur[sidx][sc], ui = g_rb_ui[sidx][sc];
-                float pur = g_rb_ur[sidx][sc - 1], pui = g_rb_ui[sidx][sc - 1];
-                float cr = (ur * pur + ui * pui) * scale_pair - jmr;
-                float ci = (ui * pur - ur * pui) * scale_pair - jmi;
-                float w = g_hann64[k];
-                fft_r[k] = cr * w;
-                fft_i[k] = ci * w;
-            }
-            fft64_opt(fft_r, fft_i);
-            g_rb_mag[new_fslot][7][0] += sqrtf(fft_r[0] * fft_r[0] + fft_i[0] * fft_i[0]) * inv51;
-            for (int f = 1; f < 32; f++) {
-                int nb = 64 - f;
-                float mp = sqrtf(fft_r[f] * fft_r[f] + fft_i[f] * fft_i[f]);
-                float mn = sqrtf(fft_r[nb] * fft_r[nb] + fft_i[nb] * fft_i[nb]);
-                g_rb_mag[new_fslot][7][f] += 0.5f * (mp + mn) * inv51;
-            }
-            g_rb_mag[new_fslot][7][32] += sqrtf(fft_r[32] * fft_r[32] + fft_i[32] * fft_i[32]) * inv51;
-        }
+        rb_compute_raw_frame_sc(new_fslot, sc, slots, prev_slots, g_rb_dwt_buf + 42);
         acc_fft += (esp_timer_get_time() - td1);
     }
 
     int64_t tn0 = esp_timer_get_time();
-    rb_normalize_output(out_8x33x28);
+    rb_assemble_and_norm(sel_sc, K, out_8x33x28);
     int64_t t_end = esp_timer_get_time();
 
     if (prof) {
@@ -1063,6 +1107,135 @@ void csi_ring_fe_push_hop32(const int8_t *new_32x104, float *out_8x33x28, ring_f
         prof->t_norm_us   = t_end - tn0;
         prof->t_total_us  = t_end - t0;
     }
+}
+
+void csi_ring_fe_push_hop32(const int8_t *new_32x104, float *out_8x33x28, ring_fe_profile_t *prof) {
+    rb_push_hop32_impl(new_32x104, NULL, 52, out_8x33x28, prof);
+}
+
+void csi_ring_fe_push_hop32_subset(const int8_t *new_32x104, const uint8_t *sel_sc, int K, float *out_8x33x28, ring_fe_profile_t *prof) {
+    rb_push_hop32_impl(new_32x104, sel_sc, K, out_8x33x28, prof);
+}
+
+/* =========================================================================
+ * SubcarrierSelectorNet (1,761 FP32 params):
+ *   Conv1d(5->20, k=5, p=2) + GELU + Conv1d(20->20, k=3, p=1) + GELU + Conv1d(20->1, k=1)
+ *   Over 5 cheap pre-FFT descriptors per subcarrier:
+ *     [mean_a, std_a, diff_std, adj_ph_std, max_a / mean_a]
+ * ========================================================================= */
+static inline float geluf(float x) {
+    return 0.5f * x * (1.0f + tanhf(0.79788456f * (x + 0.044715f * x * x * x)));
+}
+
+int64_t bench_subcarrier_selector_us(int K, uint8_t *out_sel_sc) {
+    static int s_init = 0;
+    static float w1[20][5][5], b1[20];
+    static float w2[20][20][3], b2[20];
+    static float w3[20], b3;
+    if (!s_init) {
+        uint32_t rng = 0xCAFEBABEu;
+        for (int co = 0; co < 20; co++) {
+            rng = rng * 1664525u + 1013904223u;
+            b1[co] = ((float)((rng >> 16) & 1023) / 512.0f - 1.0f) * 0.05f;
+            b2[co] = ((float)((rng >> 16) & 1023) / 512.0f - 1.0f) * 0.05f;
+            rng = rng * 1664525u + 1013904223u;
+            w3[co] = ((float)((rng >> 16) & 1023) / 512.0f - 1.0f) * 0.1f;
+            for (int ci = 0; ci < 5; ci++)
+                for (int k = 0; k < 5; k++) {
+                    rng = rng * 1664525u + 1013904223u;
+                    w1[co][ci][k] = ((float)((rng >> 16) & 1023) / 512.0f - 1.0f) * 0.1f;
+                }
+            for (int ci = 0; ci < 20; ci++)
+                for (int k = 0; k < 3; k++) {
+                    rng = rng * 1664525u + 1013904223u;
+                    w2[co][ci][k] = ((float)((rng >> 16) & 1023) / 512.0f - 1.0f) * 0.08f;
+                }
+        }
+        b3 = 0.0f;
+        s_init = 1;
+    }
+
+    float desc[5][52];
+    float h1[20][52], h2[20][52], logits[52];
+
+    int64_t t0 = esp_timer_get_time();
+
+    /* 1. Read 5 pre-FFT descriptors in O(1) per SC from running ring sums + O(30) block-max scan (zero atan2f) */
+    for (int sc = 0; sc < 52; sc++) {
+        float mu_a = (float)(g_rb_sum_a[sc] / 950.0);
+        float var_a = (float)(g_rb_sum_a2[sc] / 950.0) - mu_a * mu_a;
+        if (var_a < 0.0f) var_a = 0.0f;
+
+        float md = (float)(g_rb_sum_da[sc] / 950.0);
+        float vd = (float)(g_rb_sum_da2[sc] / 950.0) - md * md;
+        if (vd < 0.0f) vd = 0.0f;
+
+        float mp = (float)(g_rb_sum_dp[sc] / 950.0);
+        float vp = (float)(g_rb_sum_dp2[sc] / 950.0) - mp * mp;
+        if (vp < 0.0f) vp = 0.0f;
+
+        float max_a = 0.0f;
+        for (int b = 0; b < 30; b++) {
+            float bm = g_rb_blk_max[b][sc];
+            if (bm > max_a) max_a = bm;
+        }
+        desc[0][sc] = mu_a;
+        desc[1][sc] = sqrtf(var_a);
+        desc[2][sc] = sqrtf(vd);
+        desc[3][sc] = sqrtf(vp);
+        desc[4][sc] = max_a / ((mu_a > 1e-3f) ? mu_a : 1e-3f);
+    }
+    desc[3][0] = desc[3][1];
+
+    /* 2. Forward pass: Conv1d(5->20, k=5, p=2) + GELU */
+    for (int co = 0; co < 20; co++) {
+        for (int s = 0; s < 52; s++) {
+            float acc = b1[co];
+            for (int ci = 0; ci < 5; ci++) {
+                for (int k = 0; k < 5; k++) {
+                    int idx = s + k - 2;
+                    if ((unsigned)idx < 52u) acc += w1[co][ci][k] * desc[ci][idx];
+                }
+            }
+            h1[co][s] = geluf(acc);
+        }
+    }
+    /* Conv1d(20->20, k=3, p=1) + GELU */
+    for (int co = 0; co < 20; co++) {
+        for (int s = 0; s < 52; s++) {
+            float acc = b2[co];
+            for (int ci = 0; ci < 20; ci++) {
+                for (int k = 0; k < 3; k++) {
+                    int idx = s + k - 1;
+                    if ((unsigned)idx < 52u) acc += w2[co][ci][k] * h1[ci][idx];
+                }
+            }
+            h2[co][s] = geluf(acc);
+        }
+    }
+    /* Conv1d(20->1, k=1) */
+    for (int s = 0; s < 52; s++) {
+        float acc = b3;
+        for (int ci = 0; ci < 20; ci++) acc += w3[ci] * h2[ci][s];
+        logits[s] = acc;
+    }
+
+    /* 3. Top-K selection */
+    uint8_t used[52] = {0};
+    for (int ki = 0; ki < K; ki++) {
+        int best = -1;
+        float best_v = -1e30f;
+        for (int s = 0; s < 52; s++) {
+            if (!used[s] && logits[s] > best_v) {
+                best_v = logits[s];
+                best = s;
+            }
+        }
+        used[best] = 1;
+        out_sel_sc[ki] = (uint8_t)best;
+    }
+    int64_t t1 = esp_timer_get_time();
+    return t1 - t0;
 }
 
 /* =========================================================================
