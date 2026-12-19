@@ -1,0 +1,1136 @@
+{
+  "device": "cpu",
+  "seeds": [
+    42,
+    123,
+    666,
+    777,
+    999
+  ],
+  "epochs": 35,
+  "stride22_gap_5seed": {
+    "params": 130999,
+    "acc_mean": 82.94642,
+    "acc_std": 0.3734850358448156,
+    "f1_mean": 83.13082,
+    "f1_std": 0.4288220575017082,
+    "fall_recall_mean": 96.25,
+    "full_ref_acc_mean": 88.75,
+    "delta_vs_full_pp": -5.803579999999997,
+    "paired_t_stat": -7.911672258671225,
+    "paired_t_p": 0.0013809664851359624,
+    "per_seed": [
+      {
+        "seed": 42,
+        "acc": 83.0357,
+        "f1": 83.141,
+        "fall_recall": 93.75,
+        "best_epoch": 28,
+        "params": 130999
+      },
+      {
+        "seed": 123,
+        "acc": 82.5893,
+        "f1": 83.1596,
+        "fall_recall": 93.75,
+        "best_epoch": 27,
+        "params": 130999
+      },
+      {
+        "seed": 666,
+        "acc": 83.0357,
+        "f1": 82.9363,
+        "fall_recall": 96.875,
+        "best_epoch": 25,
+        "params": 130999
+      },
+      {
+        "seed": 777,
+        "acc": 82.5893,
+        "f1": 82.6235,
+        "fall_recall": 96.875,
+        "best_epoch": 26,
+        "params": 130999
+      },
+      {
+        "seed": 999,
+        "acc": 83.4821,
+        "f1": 83.7937,
+        "fall_recall": 100.0,
+        "best_epoch": 34,
+        "params": 130999
+      }
+    ],
+    "runtime_sec": 345.2
+  },
+  "label_shuffle_5seed": {
+    "chance_level_pct": 14.285714285714286,
+    "acc_mean": 15.80358,
+    "acc_std": 5.545404767192382,
+    "f1_mean": 13.397140000000002,
+    "f1_std": 5.818062466835502,
+    "per_seed": [
+      {
+        "seed": 42,
+        "acc": 10.7143,
+        "f1": 6.1443
+      },
+      {
+        "seed": 123,
+        "acc": 10.2679,
+        "f1": 10.1176
+      },
+      {
+        "seed": 666,
+        "acc": 23.6607,
+        "f1": 21.6418
+      },
+      {
+        "seed": 777,
+        "acc": 16.5179,
+        "f1": 15.3922
+      },
+      {
+        "seed": 999,
+        "acc": 17.8571,
+        "f1": 13.6898
+      }
+    ],
+    "runtime_sec": 497.6
+  },
+  "loro_k_sweep_5seed": {
+    "52": {
+      "Full52": {
+        "acc_mean": 77.04464,
+        "acc_std": 0.6042390652713534,
+        "f1_mean": 77.03796,
+        "f1_std": 0.63468243082663,
+        "fall_recall_mean": 90.375,
+        "fall_recall_std": 1.9936422384670727,
+        "per_seed": [
+          {
+            "seed": 42,
+            "pooled_acc": 76.1607,
+            "pooled_f1": 76.0016,
+            "pooled_fall_recall": 89.0625,
+            "per_room_acc": [
+              79.82,
+              75.89,
+              80.89,
+              68.04
+            ],
+            "per_room_fall_recall": [
+              97.5,
+              81.25,
+              100.0,
+              77.5
+            ]
+          },
+          {
+            "seed": 123,
+            "pooled_acc": 77.8571,
+            "pooled_f1": 77.6938,
+            "pooled_fall_recall": 90.3125,
+            "per_room_acc": [
+              79.64,
+              76.96,
+              80.0,
+              74.82
+            ],
+            "per_room_fall_recall": [
+              95.0,
+              76.25,
+              98.75,
+              91.25
+            ]
+          },
+          {
+            "seed": 666,
+            "pooled_acc": 77.1429,
+            "pooled_f1": 77.1886,
+            "pooled_fall_recall": 88.75,
+            "per_room_acc": [
+              79.82,
+              75.36,
+              80.71,
+              72.68
+            ],
+            "per_room_fall_recall": [
+              90.0,
+              87.5,
+              100.0,
+              77.5
+            ]
+          },
+          {
+            "seed": 777,
+            "pooled_acc": 77.0982,
+            "pooled_f1": 77.3232,
+            "pooled_fall_recall": 90.0,
+            "per_room_acc": [
+              79.46,
+              73.75,
+              80.36,
+              74.82
+            ],
+            "per_room_fall_recall": [
+              92.5,
+              80.0,
+              98.75,
+              88.75
+            ]
+          },
+          {
+            "seed": 999,
+            "pooled_acc": 76.9643,
+            "pooled_f1": 76.9826,
+            "pooled_fall_recall": 93.75,
+            "per_room_acc": [
+              80.36,
+              74.46,
+              80.18,
+              72.86
+            ],
+            "per_room_fall_recall": [
+              96.25,
+              86.25,
+              98.75,
+              93.75
+            ]
+          }
+        ]
+      }
+    },
+    "4": {
+      "UniformK": {
+        "acc_mean": 77.94642000000002,
+        "acc_std": 0.3188262724431599,
+        "f1_mean": 77.99496000000002,
+        "f1_std": 0.34854933366741303,
+        "fall_recall_mean": 90.625,
+        "fall_recall_std": 2.688226645950821,
+        "per_seed": [
+          {
+            "seed": 42,
+            "pooled_acc": 77.5446,
+            "pooled_f1": 77.5828,
+            "pooled_fall_recall": 91.25,
+            "per_room_acc": [
+              80.36,
+              75.18,
+              80.71,
+              73.93
+            ],
+            "per_room_fall_recall": [
+              96.25,
+              77.5,
+              100.0,
+              91.25
+            ]
+          },
+          {
+            "seed": 123,
+            "pooled_acc": 78.125,
+            "pooled_f1": 78.0025,
+            "pooled_fall_recall": 90.3125,
+            "per_room_acc": [
+              81.43,
+              75.71,
+              79.46,
+              75.89
+            ],
+            "per_room_fall_recall": [
+              95.0,
+              71.25,
+              98.75,
+              96.25
+            ]
+          },
+          {
+            "seed": 666,
+            "pooled_acc": 77.9911,
+            "pooled_f1": 78.1029,
+            "pooled_fall_recall": 86.5625,
+            "per_room_acc": [
+              82.86,
+              74.82,
+              82.86,
+              71.43
+            ],
+            "per_room_fall_recall": [
+              93.75,
+              78.75,
+              98.75,
+              75.0
+            ]
+          },
+          {
+            "seed": 777,
+            "pooled_acc": 78.3482,
+            "pooled_f1": 78.5041,
+            "pooled_fall_recall": 94.0625,
+            "per_room_acc": [
+              78.39,
+              78.04,
+              81.96,
+              75.0
+            ],
+            "per_room_fall_recall": [
+              95.0,
+              88.75,
+              100.0,
+              92.5
+            ]
+          },
+          {
+            "seed": 999,
+            "pooled_acc": 77.7232,
+            "pooled_f1": 77.7825,
+            "pooled_fall_recall": 90.9375,
+            "per_room_acc": [
+              78.93,
+              75.0,
+              82.32,
+              74.64
+            ],
+            "per_room_fall_recall": [
+              88.75,
+              82.5,
+              98.75,
+              93.75
+            ]
+          }
+        ]
+      },
+      "VarTopK": {
+        "acc_mean": 72.98213999999999,
+        "acc_std": 0.8215793345745755,
+        "f1_mean": 73.04388000000002,
+        "f1_std": 0.7427281582113305,
+        "fall_recall_mean": 85.0625,
+        "fall_recall_std": 4.269944013099001,
+        "per_seed": [
+          {
+            "seed": 42,
+            "pooled_acc": 72.9911,
+            "pooled_f1": 73.1502,
+            "pooled_fall_recall": 90.625,
+            "per_room_acc": [
+              73.75,
+              69.82,
+              81.43,
+              66.96
+            ],
+            "per_room_fall_recall": [
+              97.5,
+              85.0,
+              100.0,
+              80.0
+            ]
+          },
+          {
+            "seed": 123,
+            "pooled_acc": 72.5893,
+            "pooled_f1": 72.6362,
+            "pooled_fall_recall": 85.625,
+            "per_room_acc": [
+              69.46,
+              71.25,
+              80.0,
+              69.64
+            ],
+            "per_room_fall_recall": [
+              83.75,
+              77.5,
+              100.0,
+              81.25
+            ]
+          },
+          {
+            "seed": 666,
+            "pooled_acc": 71.9643,
+            "pooled_f1": 72.1389,
+            "pooled_fall_recall": 82.1875,
+            "per_room_acc": [
+              72.32,
+              68.93,
+              78.93,
+              67.68
+            ],
+            "per_room_fall_recall": [
+              80.0,
+              71.25,
+              100.0,
+              77.5
+            ]
+          },
+          {
+            "seed": 777,
+            "pooled_acc": 74.1964,
+            "pooled_f1": 74.1382,
+            "pooled_fall_recall": 79.6875,
+            "per_room_acc": [
+              71.79,
+              71.07,
+              82.5,
+              71.43
+            ],
+            "per_room_fall_recall": [
+              66.25,
+              77.5,
+              100.0,
+              75.0
+            ]
+          },
+          {
+            "seed": 999,
+            "pooled_acc": 73.1696,
+            "pooled_f1": 73.1559,
+            "pooled_fall_recall": 87.1875,
+            "per_room_acc": [
+              72.86,
+              71.07,
+              81.43,
+              67.32
+            ],
+            "per_room_fall_recall": [
+              83.75,
+              86.25,
+              100.0,
+              78.75
+            ]
+          }
+        ]
+      },
+      "LearnedGateK": {
+        "acc_mean": 79.4375,
+        "acc_std": 0.4195121392760858,
+        "f1_mean": 79.50764000000001,
+        "f1_std": 0.46648286999632027,
+        "fall_recall_mean": 93.3125,
+        "fall_recall_std": 1.8168052317185792,
+        "per_seed": [
+          {
+            "seed": 42,
+            "pooled_acc": 79.5089,
+            "pooled_f1": 79.6305,
+            "pooled_fall_recall": 90.625,
+            "per_room_acc": [
+              82.32,
+              73.04,
+              85.54,
+              77.14
+            ],
+            "per_room_fall_recall": [
+              95.0,
+              70.0,
+              100.0,
+              97.5
+            ]
+          },
+          {
+            "seed": 123,
+            "pooled_acc": 78.9286,
+            "pooled_f1": 78.8671,
+            "pooled_fall_recall": 93.75,
+            "per_room_acc": [
+              82.86,
+              74.46,
+              83.57,
+              74.82
+            ],
+            "per_room_fall_recall": [
+              98.75,
+              81.25,
+              100.0,
+              95.0
+            ]
+          },
+          {
+            "seed": 666,
+            "pooled_acc": 79.6875,
+            "pooled_f1": 79.8301,
+            "pooled_fall_recall": 93.75,
+            "per_room_acc": [
+              81.25,
+              76.79,
+              85.89,
+              74.82
+            ],
+            "per_room_fall_recall": [
+              95.0,
+              83.75,
+              100.0,
+              96.25
+            ]
+          },
+          {
+            "seed": 777,
+            "pooled_acc": 79.9554,
+            "pooled_f1": 80.0065,
+            "pooled_fall_recall": 92.8125,
+            "per_room_acc": [
+              81.43,
+              76.96,
+              85.54,
+              75.89
+            ],
+            "per_room_fall_recall": [
+              95.0,
+              80.0,
+              100.0,
+              96.25
+            ]
+          },
+          {
+            "seed": 999,
+            "pooled_acc": 79.1071,
+            "pooled_f1": 79.204,
+            "pooled_fall_recall": 95.625,
+            "per_room_acc": [
+              79.64,
+              74.46,
+              84.64,
+              77.68
+            ],
+            "per_room_fall_recall": [
+              98.75,
+              86.25,
+              100.0,
+              97.5
+            ]
+          }
+        ]
+      },
+      "paired_comparisons": {
+        "learned_minus_var_pp": 6.455360000000013,
+        "learned_vs_var_p": 4.792638115342176e-05,
+        "learned_minus_uniform_pp": 1.4910799999999824,
+        "learned_vs_uniform_p": 0.001584043303245577,
+        "learned_minus_k52_pp": 2.392859999999999,
+        "learned_vs_k52_p": 0.0034009281977082743
+      }
+    },
+    "8": {
+      "UniformK": {
+        "acc_mean": 77.71428,
+        "acc_std": 1.0048865940990566,
+        "f1_mean": 77.65596,
+        "f1_std": 1.107029090855341,
+        "fall_recall_mean": 92.5625,
+        "fall_recall_std": 0.8385254915624212,
+        "per_seed": [
+          {
+            "seed": 42,
+            "pooled_acc": 76.4286,
+            "pooled_f1": 76.3049,
+            "pooled_fall_recall": 92.1875,
+            "per_room_acc": [
+              80.36,
+              73.21,
+              77.5,
+              74.64
+            ],
+            "per_room_fall_recall": [
+              96.25,
+              80.0,
+              100.0,
+              92.5
+            ]
+          },
+          {
+            "seed": 123,
+            "pooled_acc": 77.1875,
+            "pooled_f1": 76.966,
+            "pooled_fall_recall": 91.875,
+            "per_room_acc": [
+              80.18,
+              76.43,
+              77.86,
+              74.29
+            ],
+            "per_room_fall_recall": [
+              92.5,
+              81.25,
+              98.75,
+              95.0
+            ]
+          },
+          {
+            "seed": 666,
+            "pooled_acc": 78.6607,
+            "pooled_f1": 78.7399,
+            "pooled_fall_recall": 93.75,
+            "per_room_acc": [
+              78.93,
+              76.43,
+              83.04,
+              76.25
+            ],
+            "per_room_fall_recall": [
+              97.5,
+              82.5,
+              98.75,
+              96.25
+            ]
+          },
+          {
+            "seed": 777,
+            "pooled_acc": 78.7946,
+            "pooled_f1": 78.8301,
+            "pooled_fall_recall": 91.875,
+            "per_room_acc": [
+              79.82,
+              76.79,
+              82.86,
+              75.71
+            ],
+            "per_room_fall_recall": [
+              91.25,
+              86.25,
+              100.0,
+              90.0
+            ]
+          },
+          {
+            "seed": 999,
+            "pooled_acc": 77.5,
+            "pooled_f1": 77.4389,
+            "pooled_fall_recall": 93.125,
+            "per_room_acc": [
+              79.64,
+              76.25,
+              79.82,
+              74.29
+            ],
+            "per_room_fall_recall": [
+              92.5,
+              87.5,
+              98.75,
+              93.75
+            ]
+          }
+        ]
+      },
+      "VarTopK": {
+        "acc_mean": 74.01788,
+        "acc_std": 0.6807308219847241,
+        "f1_mean": 74.08366,
+        "f1_std": 0.6512782608071583,
+        "fall_recall_mean": 84.4375,
+        "fall_recall_std": 4.410569691094338,
+        "per_seed": [
+          {
+            "seed": 42,
+            "pooled_acc": 73.9286,
+            "pooled_f1": 74.0074,
+            "pooled_fall_recall": 84.0625,
+            "per_room_acc": [
+              74.46,
+              71.43,
+              82.32,
+              67.5
+            ],
+            "per_room_fall_recall": [
+              87.5,
+              75.0,
+              100.0,
+              73.75
+            ]
+          },
+          {
+            "seed": 123,
+            "pooled_acc": 74.9554,
+            "pooled_f1": 74.9417,
+            "pooled_fall_recall": 90.3125,
+            "per_room_acc": [
+              75.54,
+              72.86,
+              81.25,
+              70.18
+            ],
+            "per_room_fall_recall": [
+              92.5,
+              85.0,
+              100.0,
+              83.75
+            ]
+          },
+          {
+            "seed": 666,
+            "pooled_acc": 74.3304,
+            "pooled_f1": 74.4221,
+            "pooled_fall_recall": 86.5625,
+            "per_room_acc": [
+              75.0,
+              71.96,
+              80.71,
+              69.64
+            ],
+            "per_room_fall_recall": [
+              91.25,
+              72.5,
+              100.0,
+              82.5
+            ]
+          },
+          {
+            "seed": 777,
+            "pooled_acc": 73.125,
+            "pooled_f1": 73.1975,
+            "pooled_fall_recall": 78.4375,
+            "per_room_acc": [
+              69.46,
+              71.07,
+              81.43,
+              70.54
+            ],
+            "per_room_fall_recall": [
+              57.5,
+              72.5,
+              100.0,
+              83.75
+            ]
+          },
+          {
+            "seed": 999,
+            "pooled_acc": 73.75,
+            "pooled_f1": 73.8496,
+            "pooled_fall_recall": 82.8125,
+            "per_room_acc": [
+              71.25,
+              72.5,
+              81.79,
+              69.46
+            ],
+            "per_room_fall_recall": [
+              77.5,
+              72.5,
+              98.75,
+              82.5
+            ]
+          }
+        ]
+      },
+      "LearnedGateK": {
+        "acc_mean": 79.14287999999999,
+        "acc_std": 0.39606587457139003,
+        "f1_mean": 79.29614000000001,
+        "f1_std": 0.36538807178122484,
+        "fall_recall_mean": 92.4375,
+        "fall_recall_std": 2.0420386565880677,
+        "per_seed": [
+          {
+            "seed": 42,
+            "pooled_acc": 78.5714,
+            "pooled_f1": 78.8211,
+            "pooled_fall_recall": 90.625,
+            "per_room_acc": [
+              81.79,
+              75.36,
+              83.21,
+              73.93
+            ],
+            "per_room_fall_recall": [
+              97.5,
+              67.5,
+              100.0,
+              97.5
+            ]
+          },
+          {
+            "seed": 123,
+            "pooled_acc": 79.0179,
+            "pooled_f1": 79.0953,
+            "pooled_fall_recall": 93.125,
+            "per_room_acc": [
+              79.11,
+              75.0,
+              85.18,
+              76.79
+            ],
+            "per_room_fall_recall": [
+              93.75,
+              80.0,
+              100.0,
+              98.75
+            ]
+          },
+          {
+            "seed": 666,
+            "pooled_acc": 79.3304,
+            "pooled_f1": 79.4663,
+            "pooled_fall_recall": 92.8125,
+            "per_room_acc": [
+              80.89,
+              77.14,
+              84.29,
+              75.0
+            ],
+            "per_room_fall_recall": [
+              96.25,
+              80.0,
+              98.75,
+              96.25
+            ]
+          },
+          {
+            "seed": 777,
+            "pooled_acc": 79.1518,
+            "pooled_f1": 79.3132,
+            "pooled_fall_recall": 90.3125,
+            "per_room_acc": [
+              81.96,
+              78.04,
+              84.11,
+              72.5
+            ],
+            "per_room_fall_recall": [
+              90.0,
+              73.75,
+              98.75,
+              98.75
+            ]
+          },
+          {
+            "seed": 999,
+            "pooled_acc": 79.6429,
+            "pooled_f1": 79.7848,
+            "pooled_fall_recall": 95.3125,
+            "per_room_acc": [
+              80.89,
+              76.61,
+              83.93,
+              77.14
+            ],
+            "per_room_fall_recall": [
+              90.0,
+              96.25,
+              98.75,
+              96.25
+            ]
+          }
+        ]
+      },
+      "paired_comparisons": {
+        "learned_minus_var_pp": 5.124999999999986,
+        "learned_vs_var_p": 0.00016226496368761106,
+        "learned_minus_uniform_pp": 1.4285999999999888,
+        "learned_vs_uniform_p": 0.019980250673612313,
+        "learned_minus_k52_pp": 2.09823999999999,
+        "learned_vs_k52_p": 0.001229194015369959
+      }
+    },
+    "16": {
+      "UniformK": {
+        "acc_mean": 77.95534,
+        "acc_std": 0.6164880071826232,
+        "f1_mean": 77.99064000000001,
+        "f1_std": 0.5759297031756578,
+        "fall_recall_mean": 90.4375,
+        "fall_recall_std": 1.8301938080432902,
+        "per_seed": [
+          {
+            "seed": 42,
+            "pooled_acc": 77.0089,
+            "pooled_f1": 77.1018,
+            "pooled_fall_recall": 91.25,
+            "per_room_acc": [
+              80.36,
+              74.11,
+              81.61,
+              71.96
+            ],
+            "per_room_fall_recall": [
+              95.0,
+              77.5,
+              100.0,
+              92.5
+            ]
+          },
+          {
+            "seed": 123,
+            "pooled_acc": 78.4821,
+            "pooled_f1": 78.4655,
+            "pooled_fall_recall": 90.0,
+            "per_room_acc": [
+              81.43,
+              76.61,
+              80.71,
+              75.18
+            ],
+            "per_room_fall_recall": [
+              95.0,
+              76.25,
+              100.0,
+              88.75
+            ]
+          },
+          {
+            "seed": 666,
+            "pooled_acc": 78.4821,
+            "pooled_f1": 78.5328,
+            "pooled_fall_recall": 90.3125,
+            "per_room_acc": [
+              80.36,
+              77.86,
+              82.5,
+              73.21
+            ],
+            "per_room_fall_recall": [
+              95.0,
+              87.5,
+              98.75,
+              80.0
+            ]
+          },
+          {
+            "seed": 777,
+            "pooled_acc": 78.0804,
+            "pooled_f1": 77.994,
+            "pooled_fall_recall": 87.8125,
+            "per_room_acc": [
+              76.96,
+              78.04,
+              82.5,
+              74.82
+            ],
+            "per_room_fall_recall": [
+              72.5,
+              91.25,
+              100.0,
+              87.5
+            ]
+          },
+          {
+            "seed": 999,
+            "pooled_acc": 77.7232,
+            "pooled_f1": 77.8591,
+            "pooled_fall_recall": 92.8125,
+            "per_room_acc": [
+              78.57,
+              77.14,
+              80.54,
+              74.64
+            ],
+            "per_room_fall_recall": [
+              93.75,
+              85.0,
+              98.75,
+              93.75
+            ]
+          }
+        ]
+      },
+      "VarTopK": {
+        "acc_mean": 76.01786,
+        "acc_std": 0.6918810324036933,
+        "f1_mean": 76.02282,
+        "f1_std": 0.6258689695135895,
+        "fall_recall_mean": 90.8125,
+        "fall_recall_std": 1.299789646442839,
+        "per_seed": [
+          {
+            "seed": 42,
+            "pooled_acc": 76.1607,
+            "pooled_f1": 76.1251,
+            "pooled_fall_recall": 90.9375,
+            "per_room_acc": [
+              78.39,
+              72.68,
+              83.04,
+              70.54
+            ],
+            "per_room_fall_recall": [
+              96.25,
+              85.0,
+              100.0,
+              82.5
+            ]
+          },
+          {
+            "seed": 123,
+            "pooled_acc": 76.6518,
+            "pooled_f1": 76.498,
+            "pooled_fall_recall": 90.9375,
+            "per_room_acc": [
+              79.29,
+              75.18,
+              80.18,
+              71.96
+            ],
+            "per_room_fall_recall": [
+              95.0,
+              82.5,
+              100.0,
+              86.25
+            ]
+          },
+          {
+            "seed": 666,
+            "pooled_acc": 75.7589,
+            "pooled_f1": 75.692,
+            "pooled_fall_recall": 89.375,
+            "per_room_acc": [
+              76.96,
+              74.11,
+              78.75,
+              73.21
+            ],
+            "per_room_fall_recall": [
+              91.25,
+              82.5,
+              98.75,
+              85.0
+            ]
+          },
+          {
+            "seed": 777,
+            "pooled_acc": 74.9554,
+            "pooled_f1": 75.1279,
+            "pooled_fall_recall": 92.8125,
+            "per_room_acc": [
+              75.36,
+              73.39,
+              82.5,
+              68.57
+            ],
+            "per_room_fall_recall": [
+              98.75,
+              92.5,
+              100.0,
+              80.0
+            ]
+          },
+          {
+            "seed": 999,
+            "pooled_acc": 76.5625,
+            "pooled_f1": 76.6711,
+            "pooled_fall_recall": 90.0,
+            "per_room_acc": [
+              77.32,
+              74.29,
+              82.5,
+              72.14
+            ],
+            "per_room_fall_recall": [
+              85.0,
+              92.5,
+              97.5,
+              85.0
+            ]
+          }
+        ]
+      },
+      "LearnedGateK": {
+        "acc_mean": 78.7143,
+        "acc_std": 1.8585750832290846,
+        "f1_mean": 78.73228,
+        "f1_std": 1.94126831916662,
+        "fall_recall_mean": 92.875,
+        "fall_recall_std": 2.5136346940237755,
+        "per_seed": [
+          {
+            "seed": 42,
+            "pooled_acc": 75.7589,
+            "pooled_f1": 75.5434,
+            "pooled_fall_recall": 88.4375,
+            "per_room_acc": [
+              75.54,
+              73.57,
+              83.21,
+              70.71
+            ],
+            "per_room_fall_recall": [
+              76.25,
+              81.25,
+              100.0,
+              96.25
+            ]
+          },
+          {
+            "seed": 123,
+            "pooled_acc": 79.5536,
+            "pooled_f1": 79.437,
+            "pooled_fall_recall": 94.375,
+            "per_room_acc": [
+              81.43,
+              76.43,
+              84.82,
+              75.54
+            ],
+            "per_room_fall_recall": [
+              93.75,
+              87.5,
+              100.0,
+              96.25
+            ]
+          },
+          {
+            "seed": 666,
+            "pooled_acc": 79.7768,
+            "pooled_f1": 79.8108,
+            "pooled_fall_recall": 93.4375,
+            "per_room_acc": [
+              81.61,
+              75.71,
+              85.36,
+              76.43
+            ],
+            "per_room_fall_recall": [
+              95.0,
+              85.0,
+              98.75,
+              95.0
+            ]
+          },
+          {
+            "seed": 777,
+            "pooled_acc": 80.4018,
+            "pooled_f1": 80.4975,
+            "pooled_fall_recall": 93.75,
+            "per_room_acc": [
+              80.54,
+              78.75,
+              85.0,
+              77.32
+            ],
+            "per_room_fall_recall": [
+              93.75,
+              83.75,
+              98.75,
+              98.75
+            ]
+          },
+          {
+            "seed": 999,
+            "pooled_acc": 78.0804,
+            "pooled_f1": 78.3727,
+            "pooled_fall_recall": 94.375,
+            "per_room_acc": [
+              79.82,
+              75.0,
+              82.86,
+              74.64
+            ],
+            "per_room_fall_recall": [
+              96.25,
+              87.5,
+              98.75,
+              95.0
+            ]
+          }
+        ]
+      },
+      "paired_comparisons": {
+        "learned_minus_var_pp": 2.6964399999999955,
+        "learned_vs_var_p": 0.05558054841591196,
+        "learned_minus_uniform_pp": 0.7589599999999876,
+        "learned_vs_uniform_p": 0.2694994617953663,
+        "learned_minus_k52_pp": 1.6696599999999933,
+        "learned_vs_k52_p": 0.05954812360750126
+      }
+    }
+  },
+  "total_runtime_sec": 6895.1
+}
