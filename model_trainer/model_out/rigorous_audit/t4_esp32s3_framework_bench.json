@@ -1,0 +1,28 @@
+{
+  "chip": "ESP32-S3_rev2",
+  "model": "ESPFiCNN_28K_INT8 (3x33x28 -> 16->32->64->GAP->64->7)",
+  "espdl_version": "3.3.17",
+  "tflm_version": "1.4.4",
+  "espnn_version": "1.6.0",
+  "free_internal_dram_bytes": 340343,
+  "free_psram_bytes": 8018540,
+  "ours_pie_ms": 10.97,
+  "ours_packed_weights_bytes": 28096,
+  "espdl_single_core_ms": 2.44,
+  "espdl_auto_dual_core_ms": 2.81,
+  "tflm_ok": true,
+  "tflm_espnn_ms": 7.82,
+  "tflm_model_bytes": 34152,
+  "tflm_arena_used_bytes": 50524,
+  "sink": 0.0,
+  "elf_archive_bytes": {
+    "libespressif__esp-dl.a": 352027,
+    "libespressif__esp-tflite-micro.a": 48249,
+    "libespressif__esp-nn.a": 33088,
+    "libmain_flash_code": 8044,
+    "libmain_rodata_incl_tflite": 34420,
+    "total_bin_bytes": 665690
+  },
+  "esp_dl_fused_relu6_supported": false,
+  "esp_dl_has_gru_and_layernorm_headers": true
+}

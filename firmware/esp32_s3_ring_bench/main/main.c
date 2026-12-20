@@ -90,24 +90,50 @@ void app_main(void) {
     }
     float fe_mean_diff = fe_sum_diff / (float)(8 * 33 * 28);
 
-    /* 4. Downstream PIE SIMD INT8 Inference (Full 157K & Lite 71K) */
-    float log_batch[7], log_ring[7];
-    infer_profile_t infp = {0};
-    int64_t pie_sum = 0;
+    /* 4. Downstream PIE SIMD INT8 Inference (Dynamic vs Hybrid ReLU6 vs Hybrid+Fused-PIE) */
+    float log_batch[7], log_ring[7], log_hyb[7], log_hyb_f[7];
+    infer_profile_t infp = {0}, infp_dyn = {0}, infp_hyb = {0}, infp_hybf = {0};
+    int64_t pie_sum = 0, s1_d = 0, s2_d = 0, s3_d = 0, gru_d = 0, cls_d = 0;
     for (int r = 0; r < 5; r++) {
-        csi_net_forward_int8_pie(g_feat_batch, log_batch, &infp);
-        pie_sum += infp.t_total_us;
+        csi_net_forward_int8_pie(g_feat_batch, log_batch, &infp_dyn);
+        pie_sum += infp_dyn.t_total_us;
+        s1_d += infp_dyn.t_s1_us; s2_d += infp_dyn.t_s2_us; s3_d += infp_dyn.t_s3_us;
+        gru_d += infp_dyn.t_gru_us; cls_d += infp_dyn.t_cls_us;
         vTaskDelay(pdMS_TO_TICKS(10));
     }
     csi_net_forward_int8_pie(g_feat_ring, log_ring, &infp);
 
-    int pred_batch = 0, pred_ring = 0;
-    float logit_max_diff = 0.0f;
+    int64_t hyb_sum = 0, s1_h = 0, s2_h = 0, s3_h = 0, gru_h = 0, cls_h = 0;
+    for (int r = 0; r < 5; r++) {
+        csi_net_forward_int8_pie_hybrid(g_feat_batch, log_hyb, &infp_hyb, 0);
+        hyb_sum += infp_hyb.t_total_us;
+        s1_h += infp_hyb.t_s1_us; s2_h += infp_hyb.t_s2_us; s3_h += infp_hyb.t_s3_us;
+        gru_h += infp_hyb.t_gru_us; cls_h += infp_hyb.t_cls_us;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+
+    int64_t hybf_sum = 0, s1_hf = 0, s2_hf = 0, s3_hf = 0, gru_hf = 0, cls_hf = 0;
+    for (int r = 0; r < 5; r++) {
+        csi_net_forward_int8_pie_hybrid(g_feat_batch, log_hyb_f, &infp_hybf, 1);
+        hybf_sum += infp_hybf.t_total_us;
+        s1_hf += infp_hybf.t_s1_us; s2_hf += infp_hybf.t_s2_us; s3_hf += infp_hybf.t_s3_us;
+        gru_hf += infp_hybf.t_gru_us; cls_hf += infp_hybf.t_cls_us;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+
+    int pred_batch = 0, pred_ring = 0, pred_hyb = 0, pred_hybf = 0;
+    float logit_max_diff = 0.0f, hyb_max_diff = 0.0f, hybf_vs_hyb_diff = 0.0f;
     for (int i = 0; i < 7; i++) {
         if (log_batch[i] > log_batch[pred_batch]) pred_batch = i;
         if (log_ring[i]  > log_ring[pred_ring])   pred_ring  = i;
+        if (log_hyb[i]   > log_hyb[pred_hyb])     pred_hyb   = i;
+        if (log_hyb_f[i] > log_hyb_f[pred_hybf])  pred_hybf  = i;
         float d = fabsf(log_batch[i] - log_ring[i]);
         if (d > logit_max_diff) logit_max_diff = d;
+        float dh = fabsf(log_batch[i] - log_hyb[i]);
+        if (dh > hyb_max_diff) hyb_max_diff = dh;
+        float df = fabsf(log_hyb[i] - log_hyb_f[i]);
+        if (df > hybf_vs_hyb_diff) hybf_vs_hyb_diff = df;
     }
 
     int64_t lite_sum = 0;
@@ -173,6 +199,17 @@ void app_main(void) {
            (hop_norm_sum / 10.0) / 1000.0);
     printf("  \"ring_speedup_x\": %.2f,\n", fe_batch_ms / fe_ring_ms);
     printf("  \"full157k_pie_ms\": %.2f,\n", full_pie_ms);
+    printf("  \"dyn_breakdown_ms\": {\"s1\": %.2f, \"s2\": %.2f, \"s3\": %.2f, \"gru\": %.2f, \"cls\": %.2f},\n",
+           (s1_d / 5.0) / 1000.0, (s2_d / 5.0) / 1000.0, (s3_d / 5.0) / 1000.0, (gru_d / 5.0) / 1000.0, (cls_d / 5.0) / 1000.0);
+    printf("  \"hybrid_relu6_pie_ms\": %.2f,\n", (hyb_sum / 5.0) / 1000.0);
+    printf("  \"hybrid_breakdown_ms\": {\"s1\": %.2f, \"s2\": %.2f, \"s3\": %.2f, \"gru\": %.2f, \"cls\": %.2f},\n",
+           (s1_h / 5.0) / 1000.0, (s2_h / 5.0) / 1000.0, (s3_h / 5.0) / 1000.0, (gru_h / 5.0) / 1000.0, (cls_h / 5.0) / 1000.0);
+    printf("  \"hybrid_relu6_fused_pie_ms\": %.2f,\n", (hybf_sum / 5.0) / 1000.0);
+    printf("  \"hybrid_fused_breakdown_ms\": {\"s1\": %.2f, \"s2\": %.2f, \"s3\": %.2f, \"gru\": %.2f, \"cls\": %.2f},\n",
+           (s1_hf / 5.0) / 1000.0, (s2_hf / 5.0) / 1000.0, (s3_hf / 5.0) / 1000.0, (gru_hf / 5.0) / 1000.0, (cls_hf / 5.0) / 1000.0);
+    printf("  \"hybrid_vs_dyn_max_logit_diff\": %.6e,\n", hyb_max_diff);
+    printf("  \"hybrid_fused_vs_hybrid_max_diff\": %.6e,\n", hybf_vs_hyb_diff);
+    printf("  \"hybrid_argmax_match\": %s,\n", (pred_batch == pred_hyb && pred_batch == pred_hybf) ? "true" : "false");
     printf("  \"lite71k_pie_ms\": %.2f,\n", lite_pie_ms);
     printf("  \"batch_e2e_full_ms\": %.2f,\n", fe_batch_ms + full_pie_ms);
     printf("  \"streaming_e2e_full_ms\": %.2f,\n", fe_ring_ms + full_pie_ms);

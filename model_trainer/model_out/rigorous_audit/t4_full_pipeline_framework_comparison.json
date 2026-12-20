@@ -1,0 +1,89 @@
+{
+  "chip": "ESP32-S3_rev2",
+  "espdl_full_157k_1c": {
+    "in_se": 0.8,
+    "s1": 33.47,
+    "s2": 11.76,
+    "s3": 21.83,
+    "gru": 11.37,
+    "cls": 3.8,
+    "total_ms": 83.03,
+    "dram_used_bytes": 262352,
+    "psram_used_bytes": 77768,
+    "all_in_dram": false
+  },
+  "espdl_full_157k_2c": {
+    "in_se": 0.8,
+    "s1": 26.37,
+    "s2": 11.51,
+    "s3": 18.47,
+    "gru": 11.4,
+    "cls": 3.8,
+    "total_ms": 72.35,
+    "dram_used_bytes": 262352,
+    "psram_used_bytes": 77768,
+    "all_in_dram": false
+  },
+  "tflm_trunk_157k": {
+    "ok": true,
+    "ms": 143.74,
+    "model_bytes": 142920,
+    "arena_used_bytes": 162012,
+    "missing_ops": [
+      "GRU",
+      "LayerNorm",
+      "SE_dynamic"
+    ]
+  },
+  "ours_dynamic_157k": {
+    "total_ms": 176.28,
+    "breakdown_ms": {
+      "s1": 43.0,
+      "s2": 57.58,
+      "s3": 57.65,
+      "gru": 12.76,
+      "cls": 3.36
+    },
+    "free_internal_dram_bytes": 125027
+  },
+  "ours_hybrid_relu6_157k": {
+    "total_ms": 147.21,
+    "breakdown_ms": {
+      "s1": 36.08,
+      "s2": 46.32,
+      "s3": 46.72,
+      "gru": 12.77,
+      "cls": 3.36
+    },
+    "free_internal_dram_bytes": 102179
+  },
+  "ours_hybrid_fused_157k": {
+    "total_ms": 134.55,
+    "breakdown_ms": {
+      "s1": 34.15,
+      "s2": 41.43,
+      "s3": 40.89,
+      "gru": 12.77,
+      "cls": 3.36
+    },
+    "free_internal_dram_bytes": 102179
+  },
+  "streaming_dsp_plus_sel_ms": {
+    "k4": 54.76,
+    "k52": 119.58
+  },
+  "espficnn_28k_ref": {
+    "espdl_1c_ms": 2.44,
+    "espdl_2c_ms": 2.81,
+    "tflm_espnn_ms": 7.82,
+    "ours_pie_ms": 10.97,
+    "elf_archive_bytes": {
+      "libespressif__esp-dl.a": 352027,
+      "libespressif__esp-tflite-micro.a": 48249,
+      "libespressif__esp-nn.a": 33088,
+      "libmain_flash_code": 8044,
+      "libmain_rodata_incl_tflite": 34420,
+      "total_bin_bytes": 665690
+    }
+  }
+}

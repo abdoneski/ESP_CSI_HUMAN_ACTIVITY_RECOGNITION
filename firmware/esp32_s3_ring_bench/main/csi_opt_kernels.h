@@ -29,6 +29,7 @@ typedef struct {
 
 void csi_opt_init(void);
 void csi_net_forward_int8_pie(const float *input_8x33x28, float *logits_7, infer_profile_t *prof);
+void csi_net_forward_int8_pie_hybrid(const float *input_8x33x28, float *logits_7, infer_profile_t *prof, int use_fused_pie);
 void csi_extract_features_opt(const int8_t *raw_iq_950x104, float *out_8x33x28, fe_profile_t *prof);
 
 /* Incremental Ring-Buffer Feature Extractor (32-packet STFT hop) */
