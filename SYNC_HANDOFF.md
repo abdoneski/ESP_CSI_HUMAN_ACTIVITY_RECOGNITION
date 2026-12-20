@@ -1,6 +1,6 @@
 # Multi-PC Agent Handoff (`PC 1: Dev/ESP32-S3` ↔ `PC 2: CachyOS AMD RX 6600`)
 
-**Status:** `PENDING_PC2_EXECUTION`  
+**Status:** `DONE`  
 **Task:** Run the pre-registered **10-seed ROCm GPU benchmark suite** for the IEEE IoT-J paper and push results back to `origin/main`.
 
 ---
@@ -83,9 +83,16 @@ git push origin main
 ---
 
 ## PC 2 Results Report
-*(To be filled in by PC 2 Antigravity upon completion.)*
-- **Status:** `PENDING`
-- **Device:** ``
-- **Total Runtime:** ``
+- **Status:** `DONE`
+- **Device:** `cuda:AMD Radeon Graphics (AMD Radeon RX 6600, gfx1032 w/ HSA_OVERRIDE_GFX_VERSION=10.3.0, PyTorch 2.7.1+rocm6.2.4)`
+- **Total Runtime:** `~8h 18m cumulative across resumable segments (final subcarrier invocation: 10113.8s)`
 - **Output Ledger:** `model_trainer/model_out/rigorous_audit/exp_10seed_rocm_suite.json`
-- **Summary Notes:** ``
+- **Summary Notes:**
+  - All 5 tasks × 10 pre-registered seeds `[42, 123, 666, 777, 999, 101, 202, 303, 404, 505]` verified complete (`epochs=35`, 0 missing seeds).
+  - **Baselines (`Acc mean ± std`, F1, Fall Recall; Holm vs `Full_157K`):** `Full_157K` **87.01% ± 2.59%** (F1 86.89%, FR 96.25%), `Lite_71K` **87.10% ± 1.48%** (-0.09 pp, p_holm=0.919), `MatchedAmp_157K` 85.80% ± 1.76% (+1.21 pp, p_holm=0.120), `Pub_CNN_BiLSTM` 83.88% ± 2.64% (+3.12 pp, p_holm=0.038), `Pub_DenseNet1D_LSTM` 82.59% ± 2.88% (+4.42 pp, p_holm=0.0037), `ESPFiCNN_28K` 81.61% ± 2.95% (+5.40 pp, p_holm=0.0035).
+  - **Channels (vs `Full_157K`):** `Full_SanConj` 87.19% ± 1.15% (+0.18 pp, p=0.777), `Amp_AllDop` 86.74% ± 1.47% (-0.27 pp, p=0.666), `Amp_SanPhase` 86.56% ± 2.06% (-0.45 pp, p=0.616), `Amp_RawPhase` 85.22% ± 2.63% (-1.79 pp, p=3.36e-4), `DopplerOnly` 83.04% ± 2.25% (-3.97 pp, p=6.85e-4).
+  - **Components (vs `Full_157K`):** `no_stage_se` 88.30% ± 2.57% (+1.29 pp, p=0.212), `no_input_se` 86.70% ± 4.05% (-0.31 pp, p=0.832), `no_attn` 86.52% ± 2.44% (-0.49 pp, p=0.614), `no_gru` 86.03% ± 2.19% (-0.98 pp, p=0.301), `stride22_gap` 81.83% ± 3.09% (-5.18 pp, p=3.46e-3).
+  - **Shuffle control:** `label_shuffle_10seed` **16.74% ± 4.81%** (F1 14.68%, FR 11.88%).
+  - **Subcarrier ID (`Acc mean ± std`):** K=1 Uniform 81.70% / Var 79.11% / Learned 81.34%; K=4 Uniform 87.46% / Var 82.19% / Learned 85.89%; K=8 Uniform 87.77% / Var 83.26% / Learned 87.32%; K=16 Uniform 88.39% / Var 85.54% / Learned 87.86%.
+  - **Subcarrier 4-fold LORO (`Acc mean ± std`, paired vs `VarTopK`/`UniformK`/`Full52`):** `K=52 Full52` **77.76% ± 0.65%** (FR 92.09%); `K=4` Learned **79.54% ± 0.51%** (+6.12 pp p=4.20e-10 vs Var, +1.34 pp p=8.18e-3 vs Unif, +1.77 pp p=3.66e-6 vs Full52); `K=8` Learned **79.15% ± 0.85%** (+4.88 pp p=7.83e-6 vs Var, +0.98 pp p=0.027 vs Unif, +1.38 pp p=5.38e-3 vs Full52); `K=16` Learned **79.33% ± 0.97%** (+3.58 pp p=8.40e-6 vs Var, +1.65 pp p=2.62e-3 vs Unif, +1.57 pp p=2.58e-3 vs Full52).
+  - **Execution notes:** Pre-built `./cache/espfi_audited_11ch_cache.npz` before launching due to an in-process `argparse` collision in `build_audited_cache.main()`; ran Tasks 3–5 in isolated per-task processes with `PYTORCH_HIP_ALLOC_CONF=garbage_collection_threshold:0.8,max_split_size_mb:128` after one transient ROCm KFD page fault in Run 1.
