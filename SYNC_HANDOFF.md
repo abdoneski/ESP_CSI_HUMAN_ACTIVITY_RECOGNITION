@@ -99,7 +99,7 @@ git push origin main
 
 ---
 
-## Phase 2 (`PENDING_PC2_PHASE2`): `RandomK (K=4)` + 10-Seed Selector Stability
+## Phase 2 (`DONE`): `RandomK (K=4)` + 10-Seed Selector Stability
 
 *(Your `~/rocm_venv`, `HSA_OVERRIDE_GFX_VERSION=10.3.0`, and `./cache/espfi_per_sc_stft_fp16.npy` are already set up from Phase 1!)*
 
@@ -129,7 +129,16 @@ git push origin main
 ```
 
 ## PC 2 Phase 2 Report
-- **Status:** `PENDING`
-- **Total Runtime:** ``
+- **Status:** `DONE`
+- **Total Runtime:** `2h 33m 28s cumulative (9208s: random_k4 ~32m, selector_stability 7271.5s)`
 - **Output Ledger:** `model_trainer/model_out/rigorous_audit/exp_pc2_randomk_stability.json`
-- **Summary Notes:** ``
+- **Summary Notes:**
+  - Verified complete across all 10 pre-registered seeds `[42, 123, 666, 777, 999, 101, 202, 303, 404, 505]` (`epochs=35`, 0 missing seeds, PyTorch `2.7.1+rocm6.2.4` on AMD RX 6600 `gfx1032` w/ `HSA_OVERRIDE_GFX_VERSION=10.3.0`).
+  - **Runtime patch note:** `run_pc2_randomk_and_stability.py` line 90 (`subset_features_from_indices`) indexed axis 2 (8 channels) instead of axis 1 (52 subcarriers) of `M_f16`. Patched at runtime via a Python shim (`M_f16[:, sc_indices, :, :, :][idx_list].mean(axis=1)`) without modifying the tracked script; PC 1 should apply this fix upstream.
+  - **Task A — `RandomK (K=4)` (paired vs `LearnedGateK K=4` from Phase 1):**
+    - **ID:** `RandomK4` **85.31% ± 2.38%** (F1 85.27%, FR 97.50%); `LearnedGateK − RandomK4` = **+0.58 pp** (95% CI `[-1.66, +2.82]`, dz=0.185, p_t=0.572, p_wilcox=0.977).
+    - **4-fold LORO:** `RandomK4` **76.36% ± 1.51%** (F1 76.41%, FR 90.97%); `LearnedGateK − RandomK4` = **+3.18 pp** (95% CI `[+2.02, +4.33]`, dz=1.968, t=6.225, p_t=1.54e-4, p_wilcox=1.95e-3).
+  - **Task B — 10-Seed Selector Stability (`SubcarrierSelectorNet`, Jaccard & spectral index std):**
+    - **Reference spreads (`UniformK` / global `VarTopK`):** `K=4` 19.01 / 1.12 (`[0,1,2,3]`); `K=8` 16.70 / 15.54; `K=16` 15.72 / 14.63.
+    - **ID (`J_seeds`, within-trial spread, modal `top_k`):** `K=4` **0.3807**, spread **11.881**, `[0, 51, 1, 2]`; `K=8` **0.3854**, spread **13.904**, `[0, 1, 51, 50, 49, 2, 48, 25]`; `K=16` **0.3962**, spread **13.932**, `[0, 1, 51, 2, 49, 50, 48, 47, 46, 45, 4, 3, 25, 26, 44, 5]`.
+    - **4-fold LORO (`J_rooms mean ± std`, within-trial spread):** `K=4` **0.3341 ± 0.1137**, spread **12.321**; `K=8` **0.2878 ± 0.0779**, spread **14.035**; `K=16` **0.2538 ± 0.0381**, spread **14.034**.
