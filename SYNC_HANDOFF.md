@@ -96,3 +96,40 @@ git push origin main
   - **Subcarrier ID (`Acc mean ± std`):** K=1 Uniform 81.70% / Var 79.11% / Learned 81.34%; K=4 Uniform 87.46% / Var 82.19% / Learned 85.89%; K=8 Uniform 87.77% / Var 83.26% / Learned 87.32%; K=16 Uniform 88.39% / Var 85.54% / Learned 87.86%.
   - **Subcarrier 4-fold LORO (`Acc mean ± std`, paired vs `VarTopK`/`UniformK`/`Full52`):** `K=52 Full52` **77.76% ± 0.65%** (FR 92.09%); `K=4` Learned **79.54% ± 0.51%** (+6.12 pp p=4.20e-10 vs Var, +1.34 pp p=8.18e-3 vs Unif, +1.77 pp p=3.66e-6 vs Full52); `K=8` Learned **79.15% ± 0.85%** (+4.88 pp p=7.83e-6 vs Var, +0.98 pp p=0.027 vs Unif, +1.38 pp p=5.38e-3 vs Full52); `K=16` Learned **79.33% ± 0.97%** (+3.58 pp p=8.40e-6 vs Var, +1.65 pp p=2.62e-3 vs Unif, +1.57 pp p=2.58e-3 vs Full52).
   - **Execution notes:** Pre-built `./cache/espfi_audited_11ch_cache.npz` before launching due to an in-process `argparse` collision in `build_audited_cache.main()`; ran Tasks 3–5 in isolated per-task processes with `PYTORCH_HIP_ALLOC_CONF=garbage_collection_threshold:0.8,max_split_size_mb:128` after one transient ROCm KFD page fault in Run 1.
+
+---
+
+## Phase 2 (`PENDING_PC2_PHASE2`): `RandomK (K=4)` + 10-Seed Selector Stability
+
+*(Your `~/rocm_venv`, `HSA_OVERRIDE_GFX_VERSION=10.3.0`, and `./cache/espfi_per_sc_stft_fp16.npy` are already set up from Phase 1!)*
+
+### 1. Pull latest repo
+```bash
+git pull origin main
+```
+
+### 2. Run Phase-2 script (~15–25 min on RX 6600)
+```bash
+source ~/rocm_venv/bin/activate
+cd model_trainer
+export HSA_OVERRIDE_GFX_VERSION=10.3.0
+export PYTORCH_HIP_ALLOC_CONF=garbage_collection_threshold:0.8,max_split_size_mb:128
+python run_pc2_randomk_and_stability.py --data-dir "<PATH_TO_ESP-Fi_dataset>" --device auto --epochs 35 --tasks random_k4,selector_stability 2>&1 | tee run_phase2.log
+```
+- **Resumable** per task, `K`, and seed → `model_trainer/model_out/rigorous_audit/exp_pc2_randomk_stability.json`.
+- **Task A (`random_k4`):** 10-seed `RandomK (K=4)` in-domain + 4-fold LORO, paired against `LearnedGateK (K=4)` from `exp_10seed_rocm_suite.json`.
+- **Task B (`selector_stability`):** 10-seed `SubcarrierSelectorNet` (`K=4, 8, 16`) ID & LORO, saving 52-bin histograms, pairwise Jaccard similarity (across seeds and across rooms), and spectral spread vs. `VarTopK`/`UniformK`.
+
+### 3. Return Protocol (Phase 2)
+Update the **`## PC 2 Phase 2 Report`** block below, then commit and push ONLY:
+```bash
+git add SYNC_HANDOFF.md model_trainer/model_out/rigorous_audit/exp_pc2_randomk_stability.json
+git commit -m "Complete Phase-2 RandomK4 and 10-seed selector stability"
+git push origin main
+```
+
+## PC 2 Phase 2 Report
+- **Status:** `PENDING`
+- **Total Runtime:** ``
+- **Output Ledger:** `model_trainer/model_out/rigorous_audit/exp_pc2_randomk_stability.json`
+- **Summary Notes:** ``

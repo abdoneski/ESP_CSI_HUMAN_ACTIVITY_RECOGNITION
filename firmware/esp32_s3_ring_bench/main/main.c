@@ -1,24 +1,74 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <stdlib.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_timer.h"
 #include "esp_chip_info.h"
 #include "esp_heap_caps.h"
+#include "driver/temperature_sensor.h"
 #include "csi_net_infer.h"
 #include "csi_opt_kernels.h"
 
 #define TOTAL_PKTS (950 + 10 * 32) /* 1270 packets: 950 warmup + 10 x 32-pkt hops */
+#define N_DEADLINE_HOPS 200
 
 EXT_RAM_BSS_ATTR static int8_t g_stream_iq[TOTAL_PKTS * 104];
 EXT_RAM_BSS_ATTR static float  g_feat_batch[8 * 33 * 28];
 EXT_RAM_BSS_ATTR static float  g_feat_ring[8 * 33 * 28];
+EXT_RAM_BSS_ATTR static uint32_t g_hop_us[N_DEADLINE_HOPS];
+
+static int cmp_u32(const void *a, const void *b) {
+    uint32_t x = *(const uint32_t *)a;
+    uint32_t y = *(const uint32_t *)b;
+    return (x > y) - (x < y);
+}
+
+static void compute_hop_stats(const uint32_t *arr, int n, double *out_min, double *out_p50,
+                              double *out_p95, double *out_p99, double *out_max,
+                              double *out_mean, double *out_std, int *out_missed) {
+    uint32_t *tmp = (uint32_t *)malloc(sizeof(uint32_t) * n);
+    double sum = 0.0;
+    int missed = 0;
+    for (int i = 0; i < n; i++) {
+        tmp[i] = arr[i];
+        sum += (double)arr[i];
+        if (arr[i] > 320000u) missed++;
+    }
+    double mean = sum / n;
+    double var = 0.0;
+    for (int i = 0; i < n; i++) {
+        double d = (double)arr[i] - mean;
+        var += d * d;
+    }
+    double sd = (n > 1) ? sqrt(var / (n - 1)) : 0.0;
+    qsort(tmp, n, sizeof(uint32_t), cmp_u32);
+    *out_min    = tmp[0] / 1000.0;
+    *out_p50    = tmp[n / 2] / 1000.0;
+    *out_p95    = tmp[(int)((n - 1) * 0.95)] / 1000.0;
+    *out_p99    = tmp[(int)((n - 1) * 0.99)] / 1000.0;
+    *out_max    = tmp[n - 1] / 1000.0;
+    *out_mean   = mean / 1000.0;
+    *out_std    = sd / 1000.0;
+    *out_missed = missed;
+    free(tmp);
+}
 
 void app_main(void) {
     vTaskDelay(pdMS_TO_TICKS(500));
     esp_chip_info_t ci;
     esp_chip_info(&ci);
+
+    /* 0. Built-in ESP32-S3 on-die temperature sensor */
+    temperature_sensor_handle_t tsens = NULL;
+    temperature_sensor_config_t tcfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(10, 80);
+    float temp_base_c = -999.0f, temp_k4_c = -999.0f, temp_k52_c = -999.0f;
+    int tsens_ok = (temperature_sensor_install(&tcfg, &tsens) == ESP_OK &&
+                    temperature_sensor_enable(tsens) == ESP_OK);
+    if (tsens_ok) {
+        temperature_sensor_get_celsius(tsens, &temp_base_c);
+    }
 
     /* Deterministic non-trivial 1270-packet raw I/Q stream (modulated sinusoids + noise) */
     uint32_t rng = 0x12345678u;
@@ -184,11 +234,56 @@ void app_main(void) {
         k_nrm_ms[ki] = (knrm / 10.0) / 1000.0;
     }
 
+    /* 6. 200-Hop Real-Time Deadline & Thermal Stress Test (Hybrid ReLU6 + Fused PIE + O(32) Selector) */
+    const int d_ks[2] = {4, 52};
+    double d_min[2], d_p50[2], d_p95[2], d_p99[2], d_max[2], d_mean[2], d_std[2];
+    int d_missed[2];
+    int64_t d_wall_us[2];
+    for (int di = 0; di < 2; di++) {
+        int K = d_ks[di];
+        csi_ring_fe_warmup(g_stream_iq, g_feat_ring);
+        int64_t tw_start = esp_timer_get_time();
+        for (int h = 0; h < N_DEADLINE_HOPS; h++) {
+            const int8_t *hop_ptr = g_stream_iq + (950 + (h % 10) * 32) * 104;
+            int64_t t0 = esp_timer_get_time();
+            bench_subcarrier_selector_us(K, sel_sc);
+            if (K == 52) {
+                csi_ring_fe_push_hop32(hop_ptr, g_feat_ring, &rprof);
+            } else {
+                csi_ring_fe_push_hop32_subset(hop_ptr, sel_sc, K, g_feat_ring, &rprof);
+            }
+            csi_net_forward_int8_pie_hybrid(g_feat_ring, log_hyb_f, &infp_hybf, 1);
+            g_hop_us[h] = (uint32_t)(esp_timer_get_time() - t0);
+        }
+        d_wall_us[di] = esp_timer_get_time() - tw_start;
+        compute_hop_stats(g_hop_us, N_DEADLINE_HOPS,
+                          &d_min[di], &d_p50[di], &d_p95[di], &d_p99[di],
+                          &d_max[di], &d_mean[di], &d_std[di], &d_missed[di]);
+        if (tsens_ok) {
+            if (di == 0) temperature_sensor_get_celsius(tsens, &temp_k4_c);
+            else         temperature_sensor_get_celsius(tsens, &temp_k52_c);
+        }
+    }
+
+    size_t dram_total = heap_caps_get_total_size(MALLOC_CAP_INTERNAL);
+    size_t dram_free  = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    size_t dram_min   = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+    size_t psram_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    size_t psram_min  = heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
+
     printf("\nRING_BENCH_JSON_BEGIN\n");
     printf("{\n");
     printf("  \"chip\": \"ESP32-S3_rev%d\",\n", ci.revision);
-    printf("  \"free_internal_dram_bytes\": %u,\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
-    printf("  \"free_psram_bytes\": %u,\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    printf("  \"total_internal_dram_bytes\": %u,\n", (unsigned)dram_total);
+    printf("  \"free_internal_dram_bytes\": %u,\n", (unsigned)dram_free);
+    printf("  \"min_free_internal_dram_bytes\": %u,\n", (unsigned)dram_min);
+    printf("  \"peak_used_internal_dram_bytes\": %u,\n", (unsigned)(dram_total - dram_min));
+    printf("  \"free_psram_bytes\": %u,\n", (unsigned)psram_free);
+    printf("  \"min_free_psram_bytes\": %u,\n", (unsigned)psram_min);
+    printf("  \"temp_sensor_ok\": %s,\n", tsens_ok ? "true" : "false");
+    printf("  \"temp_baseline_c\": %.2f,\n", temp_base_c);
+    printf("  \"temp_post_k4_c\": %.2f,\n", temp_k4_c);
+    printf("  \"temp_post_k52_c\": %.2f,\n", temp_k52_c);
     printf("  \"fe_batch_ms\": %.2f,\n", fe_batch_ms);
     printf("  \"fe_ring_warmup_ms\": %.2f,\n", warmup_us / 1000.0);
     printf("  \"fe_ring_hop32_ms\": %.2f,\n", fe_ring_ms);
@@ -234,6 +329,14 @@ void app_main(void) {
                k_dsp_ms[ki] + full_pie_ms, k_dsp_ms[ki] + lite_pie_ms,
                k_dsp_ms[ki] + full_pie_ms + sel_ms[ki], k_dsp_ms[ki] + lite_pie_ms + sel_ms[ki],
                (ki < 3) ? "," : "");
+    }
+    printf("  },\n");
+    printf("  \"deadline_200hops_hybrid_fused_pie\": {\n");
+    for (int di = 0; di < 2; di++) {
+        printf("    \"%d\": {\"n_hops\": %d, \"wall_s\": %.2f, \"min_ms\": %.2f, \"p50_ms\": %.2f, \"p95_ms\": %.2f, \"p99_ms\": %.2f, \"max_ms\": %.2f, \"mean_ms\": %.2f, \"std_ms\": %.2f, \"missed_320ms\": %d}%s\n",
+               d_ks[di], N_DEADLINE_HOPS, d_wall_us[di] / 1e6,
+               d_min[di], d_p50[di], d_p95[di], d_p99[di], d_max[di],
+               d_mean[di], d_std[di], d_missed[di], (di == 0) ? "," : "");
     }
     printf("  }\n");
     printf("}\n");
