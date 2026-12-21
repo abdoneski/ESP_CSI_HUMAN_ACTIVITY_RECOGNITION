@@ -87,7 +87,7 @@ def mean_pairwise_jaccard(sets_list):
 
 def subset_features_from_indices(M_f16, idx_list, sc_indices):
     """Build (N, 8, 33, 28) features by averaging the given subcarrier indices."""
-    M_sub = np.asarray(M_f16[idx_list][:, :, sc_indices, :, :], dtype=np.float32).mean(axis=2)
+    M_sub = np.asarray(M_f16[idx_list][:, sc_indices, :, :, :], dtype=np.float32).mean(axis=1)
     X = np.log1p(np.maximum(M_sub, 0.0))
     mu = X.mean(axis=(2, 3), keepdims=True)
     sd = np.maximum(X.std(axis=(2, 3), keepdims=True), 1e-6)
