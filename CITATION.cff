@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+title: "ESP_CSI_HUMAN_ACTIVITY_RECOGNITION: Full-Stack Wi-Fi CSI HAR on ESP32-S3"
+message: "If you use this software, firmware, or benchmark ledgers, please cite it as below."
+type: software
+authors:
+  - family-names: Hammani
+    given-names: Abderrahmen
+    email: hammabderrahmen@gmail.com
+    affiliation: "National Higher School of Autonomous Systems Technologies, Sidi Abdellah, Algiers 16000, Algeria"
+  - family-names: Larabi
+    given-names: Mohammed El Amin
+    email: malarabi@asal.dz
+    affiliation: "Agence Spatiale Algérienne (ASAL), Algiers 16034, Algeria"
+repository-code: "https://github.com/abdoneski/ESP_CSI_HUMAN_ACTIVITY_RECOGNITION"
+url: "https://github.com/abdoneski/ESP_CSI_HUMAN_ACTIVITY_RECOGNITION"
+license: MIT
+keywords:
+  - channel state information
+  - human activity recognition
+  - ESP32-S3
+  - embedded machine learning
+  - SIMD
+  - subcarrier selection
+  - Wi-Fi sensing
